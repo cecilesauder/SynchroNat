@@ -1,6 +1,6 @@
 # SynchroNat 3D
 
-Prototype web en français pour préparer et observer les épreuves du SynchroNat. Le prototype actuel présente une prise de **ballet leg** à partir d’un mannequin GLB compatible avec une nomenclature R15 Roblox.
+Prototype web en français pour préparer et observer les épreuves du SynchroNat. Le prototype actuel présente une prise de **ballet leg** à partir d’un mannequin Three.js procédural dont la hiérarchie reprend directement la nomenclature R15 Roblox.
 
 ## Fonctionnalités actuelles
 
@@ -18,8 +18,8 @@ Prototype web en français pour préparer et observer les épreuves du SynchroNa
 | Fichier | Rôle |
 | --- | --- |
 | `src/choreography/pose-store.ts` | Base TypeScript des figures et angles R15 extraite de `animstore.txt`. Les figures symétriques utilisent `angles`, les figures asymétriques `left` et `right`. |
-| `src/choreography/pose-engine.ts` | Adaptateur du `Motor6D.Transform` Roblox vers les os du GLB. Il conserve la pose de repos, applique une correction locale par quaternion et interpole entre deux poses. |
-| `src/demo.ts` | Adaptateur Three.js du rig GLB, timeline, caméra juge, déplacement de la racine et superposition des mouvements spécifiques à la godille. |
+| `src/choreography/pose-engine.ts` | Adaptateur du `Motor6D.Transform` Roblox vers les groupes R15 procéduraux. Il conserve la pose de repos, applique une correction locale par quaternion et interpole entre deux poses. |
+| `src/demo.ts` | Construction Three.js du rig R15 procédural, timeline, caméra juge et placement du mannequin sur la surface de l’eau. |
 | `src/main.ts` | Interface française et fiche pédagogique. |
 | `public/assets/models/` | Modèles GLB versionnés directement dans le dépôt. |
 
@@ -57,6 +57,6 @@ Le moteur Roblox fourni utilisait un métronome et des beats. Le prototype web r
 ## Limites connues du prototype
 
 - La caméra juge est volontairement fixe afin de calibrer l’observation. Une caméra libre pourra être réintroduite dans un mode d’étude distinct.
-- Les rotations Roblox et les rotations locales du GLB ne sont pas mathématiquement identiques ; l’application locale par quaternion constitue une première calibration du joint, qui devra être vérifiée sur les poses BP1, BP14b et BP3.
+- Les anciens fichiers GLB présents dans `public/assets/models/` sont conservés comme ressources historiques, mais ne servent plus à calibrer les figures : leurs repères Mixamo ne correspondent pas aux repères Roblox. La démonstration utilise le rig procédural R15 de `src/demo.ts`.
 - La godille procédurale est désactivée pendant cette calibration afin de ne pas modifier les positions provenant de la base Roblox. Elle sera réintroduite sous forme d’une séquence validée de poses.
 - Le prototype ne remplace pas un encadrement ni une évaluation officielle.

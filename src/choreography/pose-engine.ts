@@ -13,22 +13,23 @@ export type PoseFrame = Record<string, THREE.Quaternion>
 
 export type R15Rig = Map<string, THREE.Object3D>
 
-const SOURCE_TO_GLTF: Record<string, string> = {
-  LowerTorso: 'mixamorigHips',
-  UpperTorso: 'mixamorigSpine',
-  Head: 'mixamorigHead',
-  LeftUpperLeg: 'mixamorigLeftUpLeg',
-  LeftLowerLeg: 'mixamorigLeftLeg',
-  LeftFoot: 'mixamorigLeftFoot',
-  RightUpperLeg: 'mixamorigRightUpLeg',
-  RightLowerLeg: 'mixamorigRightLeg',
-  RightFoot: 'mixamorigRightFoot',
-  LeftUpperArm: 'mixamorigLeftArm',
-  LeftLowerArm: 'mixamorigLeftForeArm',
-  LeftHand: 'mixamorigLeftHand',
-  RightUpperArm: 'mixamorigRightArm',
-  RightLowerArm: 'mixamorigRightForeArm',
-  RightHand: 'mixamorigRightHand',
+/** Le rig procédural reprend volontairement les noms et la hiérarchie R15. */
+const SOURCE_TO_R15: Record<string, string> = {
+  LowerTorso: 'LowerTorso',
+  UpperTorso: 'UpperTorso',
+  Head: 'Head',
+  LeftUpperLeg: 'LeftUpperLeg',
+  LeftLowerLeg: 'LeftLowerLeg',
+  LeftFoot: 'LeftFoot',
+  RightUpperLeg: 'RightUpperLeg',
+  RightLowerLeg: 'RightLowerLeg',
+  RightFoot: 'RightFoot',
+  LeftUpperArm: 'LeftUpperArm',
+  LeftLowerArm: 'LeftLowerArm',
+  LeftHand: 'LeftHand',
+  RightUpperArm: 'RightUpperArm',
+  RightLowerArm: 'RightLowerArm',
+  RightHand: 'RightHand',
 }
 
 const DEG = Math.PI / 180
@@ -43,16 +44,8 @@ const DEG = Math.PI / 180
  * dans Studio. La conversion de repère éventuelle appartient au calibrage du
  * rig, pas à la base de figures.
  */
-function sourceToThree(name: string, angles: [number, number, number]): THREE.Quaternion {
-  let [x, y, z] = angles
-  // Les valeurs Roblox contiennent déjà le signe adapté aux articulations
-  // gauches/droites du R15. Le GLB Mixamo utilise des repères miroir : pour
-  // retrouver la même pose visuelle, on reflète les deux axes transversaux
-  // du côté gauche, sans toucher à l’axe de flexion X.
-  if (name.startsWith('Left')) {
-    y = -y
-    z = -z
-  }
+function sourceToThree(angles: [number, number, number]): THREE.Quaternion {
+  const [x, y, z] = angles
   return new THREE.Quaternion().setFromEuler(new THREE.Euler(x * DEG, y * DEG, z * DEG, 'XYZ'))
 }
 
@@ -67,7 +60,7 @@ export class PoseEngine {
   constructor(root: THREE.Object3D) {
     this.rig = new Map()
     root.traverse(object => {
-      const sourceName = Object.entries(SOURCE_TO_GLTF).find(([, gltfName]) => gltfName === object.name)?.[0]
+      const sourceName = Object.entries(SOURCE_TO_R15).find(([, r15Name]) => r15Name === object.name)?.[0]
       if (!sourceName) return
       this.rig.set(sourceName, object)
       this.rest.set(sourceName, object.quaternion.clone())
@@ -87,7 +80,7 @@ export class PoseEngine {
       const rest = this.rest.get(name)
       if (!rest) continue
       // Equivalent Three.js operation to Motor6D.Transform: rest * localDelta.
-      this.to[name] = rest.clone().multiply(sourceToThree(name, raw)).normalize()
+      this.to[name] = rest.clone().multiply(sourceToThree(raw)).normalize()
     }
     this.startedAt = now
     this.duration = Math.max(0.01, duration)
@@ -100,5 +93,10 @@ export class PoseEngine {
       const target = this.to[name] ?? start
       bone.quaternion.copy(start).slerp(target, progress)
     }
+  }
+
+  /** Termine immédiatement une transition lorsqu’une pose est consultée sur la timeline. */
+  snapToTarget(): void {
+    this.update(this.startedAt + this.duration)
   }
 }

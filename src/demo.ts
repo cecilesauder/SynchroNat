@@ -1,6 +1,5 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { Renderer } from './engine/renderer'
 import { PoseEngine } from './choreography/pose-engine'
 import { POSE_STORE } from './choreography/pose-store'
@@ -17,15 +16,6 @@ export const DEMO_MARKERS: DemoMarker[] = [
     { id: 'bent-knee', label: 'Jambe pliée droite', at: 3 },
   { id: 'ballet', label: 'Ballet leg', at: 5 },
   { id: 'hold', label: 'Maintien', at: 6.2 },
-]
-
-const MODEL_CANDIDATES = [
-  '/manus-storage/game/sha256/39d5f95d4620626edf5d74df1e4c05b96b2d279ad58e43a1b547f2ed0a36cfdd.glb',
-  'assets/models/synchronat_nageuse_r15_animated.glb',
-  '/manus-storage/game/sha256/bc20fe97862b0c1d5f976a0016372f7653082b96dd3b75235277f8173ccf3f2b.glb',
-  'assets/models/synchronat_nageuse_r15_rigged.glb',
-  '/manus-storage/game/sha256/097f3b503b6d2a94924721455391f47606dc01eb35805bda5362c0e1e3508a8c.glb',
-  'assets/models/synchronat_nageuse_base_r15.glb',
 ]
 
 export class DemoScene {
@@ -54,10 +44,9 @@ export class DemoScene {
     this.scene.fog = new THREE.Fog('#dfeceb', 9, 26)
 
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100)
-    // Vue juge : l’axe longitudinal de la nageuse est X. La caméra se place
-    // au bord du bassin, au niveau de l’eau, pour voir la nageuse de profil
-    // des pieds à la tête et lire la ligne transversale devant elle.
-    this.camera.position.set(0, 2.1, 7.4)
+    // Vue juge : le rig R15 est debout sur Y et BP1 le couche sur Z. La
+    // caméra se place donc au bord du bassin, sur X, pour voir tout le corps.
+    this.camera.position.set(5.8, 2.35, 0.15)
 
     this.controls = new OrbitControls(this.camera, renderer.canvas)
     this.controls.target.set(0, 1.45, 0)
@@ -120,7 +109,9 @@ export class DemoScene {
     this.proceduralAvatar = this.createProceduralR15()
     this.avatar = this.proceduralAvatar
     this.scene.add(this.avatar)
-    void this.tryLoadModel()
+    this.poseEngine = new PoseEngine(this.avatar)
+    this.modelLoaded = true
+    this.applyModelPose(0)
   }
 
   get isPlaying(): boolean {
@@ -154,7 +145,6 @@ export class DemoScene {
     this.playing = false
     this.completed = false
     this.lastUpdate = performance.now()
-    this.applyProceduralPose(0)
     this.mixerForModel?.setTime(0)
     this.applyModelPose(0)
   }
@@ -165,8 +155,8 @@ export class DemoScene {
     this.completed = this.elapsed >= DEMO_DURATION
     this.lastUpdate = performance.now()
     this.mixerForModel?.setTime(this.elapsed)
-    if (!this.modelLoaded) this.applyProceduralPose(this.elapsed)
-    else this.applyModelPose(this.elapsed)
+    this.applyModelPose(this.elapsed)
+    this.poseEngine?.snapToTarget()
   }
 
   setSpeed(speed: number): void {
@@ -187,8 +177,7 @@ export class DemoScene {
     if (this.playing) {
       this.elapsed = Math.min(DEMO_DURATION, this.elapsed + dt * this.speed)
       if (this.mixerForModel) this.mixerForModel.update(dt * this.speed)
-      if (!this.modelLoaded) this.applyProceduralPose(this.elapsed)
-      else this.applyModelPose(this.elapsed)
+      this.applyModelPose(this.elapsed)
       if (this.elapsed >= DEMO_DURATION) {
         this.playing = false
         this.completed = true
@@ -242,93 +231,61 @@ export class DemoScene {
 
   private createProceduralR15(): THREE.Group {
     const group = new THREE.Group()
-    group.name = 'R15_Procedural_Demo'
-    group.position.set(0, 1.52, 0.2)
+    group.name = 'R15_Model'
+    // Le rig reste debout dans son repère local : c’est BP1, comme dans
+    // Roblox, qui le couche par la rotation locale de LowerTorso.
+    // Le bassin est déjà à y≈1.35 dans le repère local du rig. Le groupe ne
+    // doit donc pas ajouter une seconde hauteur complète : il est placé juste
+    // sous la surface mondiale de l’eau (y=1.45).
+    group.position.set(0, 0.1, 0.2)
 
     const bodyMaterial = new THREE.MeshStandardMaterial({ color: '#d5a18e', roughness: 0.75 })
     const suitMaterial = new THREE.MeshStandardMaterial({ color: '#172a31', roughness: 0.6 })
     const capMaterial = new THREE.MeshStandardMaterial({ color: '#f8fbfa', roughness: 0.42 })
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.34, 1.24), suitMaterial)
-    torso.name = 'UpperTorso'
-    torso.castShadow = true
-    torso.position.z = 0
-    group.add(torso)
-
-    const lowerTorso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.32, 0.5), suitMaterial)
-    lowerTorso.name = 'LowerTorso'
-    lowerTorso.position.z = -0.65
-    lowerTorso.castShadow = true
-    group.add(lowerTorso)
-
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 14), bodyMaterial)
-    head.name = 'Head'
-    head.position.z = 0.78
-    head.castShadow = true
-    group.add(head)
-    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.235, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), capMaterial)
-    cap.position.set(0, 0.04, 0.79)
-    cap.castShadow = true
-    group.add(cap)
-
-    const makePart = (name: string, geometry: THREE.BufferGeometry, material: THREE.Material, parent: THREE.Object3D, position: THREE.Vector3): THREE.Mesh => {
+    const makeMesh = (name: string, geometry: THREE.BufferGeometry, material: THREE.Material, parent: THREE.Object3D, position = new THREE.Vector3()): THREE.Mesh => {
       const mesh = new THREE.Mesh(geometry, material)
       mesh.name = name
       mesh.position.copy(position)
       mesh.castShadow = true
+      mesh.receiveShadow = true
       parent.add(mesh)
       return mesh
     }
 
-    makePart('LeftUpperArm', new THREE.CapsuleGeometry(0.09, 0.34, 6, 10), bodyMaterial, group, new THREE.Vector3(-0.38, 0, 0.28)).rotation.z = Math.PI / 2
-    makePart('LeftLowerArm', new THREE.CapsuleGeometry(0.075, 0.32, 6, 10), bodyMaterial, group, new THREE.Vector3(-0.77, 0, 0.28)).rotation.z = Math.PI / 2
-    makePart('LeftHand', new THREE.BoxGeometry(0.12, 0.12, 0.22), bodyMaterial, group, new THREE.Vector3(-1.03, 0, 0.28)).rotation.z = Math.PI / 2
-    makePart('RightUpperArm', new THREE.CapsuleGeometry(0.09, 0.34, 6, 10), bodyMaterial, group, new THREE.Vector3(0.38, 0, 0.28)).rotation.z = Math.PI / 2
-    makePart('RightLowerArm', new THREE.CapsuleGeometry(0.075, 0.32, 6, 10), bodyMaterial, group, new THREE.Vector3(0.77, 0, 0.28)).rotation.z = Math.PI / 2
-    makePart('RightHand', new THREE.BoxGeometry(0.12, 0.12, 0.22), bodyMaterial, group, new THREE.Vector3(1.03, 0, 0.28)).rotation.z = Math.PI / 2
+    const lowerTorso = new THREE.Group(); lowerTorso.name = 'LowerTorso'; lowerTorso.position.y = 1.35; group.add(lowerTorso)
+    makeMesh('LowerTorsoSuit', new THREE.CapsuleGeometry(0.28, 0.38, 8, 12), suitMaterial, lowerTorso)
+    // Pièce séparée : elle enveloppe le bassin et évite toute peau visible à l’arrière.
+    makeMesh('SwimsuitBottom', new THREE.CapsuleGeometry(0.31, 0.42, 8, 12), suitMaterial, lowerTorso, new THREE.Vector3(0, -0.08, -0.01))
 
-    const leftUpperLeg = new THREE.Group()
-    leftUpperLeg.name = 'LeftUpperLeg'
-    leftUpperLeg.position.set(-0.16, 0, -0.78)
-    group.add(leftUpperLeg)
-    makePart('LeftUpperLegSegment', new THREE.CapsuleGeometry(0.105, 0.5, 6, 10), bodyMaterial, leftUpperLeg, new THREE.Vector3(0, 0, -0.3)).rotation.x = Math.PI / 2
-    const leftLowerLeg = new THREE.Group()
-    leftLowerLeg.name = 'LeftLowerLeg'
-    leftLowerLeg.position.set(0, 0, -0.62)
-    leftUpperLeg.add(leftLowerLeg)
-    makePart('LeftLowerLegSegment', new THREE.CapsuleGeometry(0.085, 0.46, 6, 10), bodyMaterial, leftLowerLeg, new THREE.Vector3(0, 0, -0.28)).rotation.x = Math.PI / 2
-    makePart('LeftFoot', new THREE.BoxGeometry(0.14, 0.14, 0.34), bodyMaterial, leftLowerLeg, new THREE.Vector3(0, 0, -0.58))
+    const upperTorso = new THREE.Group(); upperTorso.name = 'UpperTorso'; upperTorso.position.y = 0.42; lowerTorso.add(upperTorso)
+    makeMesh('UpperTorsoSuit', new THREE.CapsuleGeometry(0.34, 0.58, 8, 12), suitMaterial, upperTorso)
+    const head = new THREE.Group(); head.name = 'Head'; head.position.y = 0.7; upperTorso.add(head)
+    makeMesh('HeadMesh', new THREE.SphereGeometry(0.23, 20, 14), bodyMaterial, head)
+    makeMesh('SwimCap', new THREE.SphereGeometry(0.24, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), capMaterial, head, new THREE.Vector3(0, 0.04, 0))
 
-    const rightUpperLeg = new THREE.Group()
-    rightUpperLeg.name = 'RightUpperLeg'
-    rightUpperLeg.position.set(0.16, 0, -0.78)
-    group.add(rightUpperLeg)
-    makePart('RightUpperLegSegment', new THREE.CapsuleGeometry(0.105, 0.5, 6, 10), bodyMaterial, rightUpperLeg, new THREE.Vector3(0, 0, -0.3)).rotation.x = Math.PI / 2
-    const rightLowerLeg = new THREE.Group()
-    rightLowerLeg.name = 'RightLowerLeg'
-    rightLowerLeg.position.set(0, 0, -0.62)
-    rightUpperLeg.add(rightLowerLeg)
-    makePart('RightLowerLegSegment', new THREE.CapsuleGeometry(0.085, 0.46, 6, 10), bodyMaterial, rightLowerLeg, new THREE.Vector3(0, 0, -0.28)).rotation.x = Math.PI / 2
-    makePart('RightFoot', new THREE.BoxGeometry(0.14, 0.14, 0.34), bodyMaterial, rightLowerLeg, new THREE.Vector3(0, 0, -0.58))
+    const arm = (side: number, label: string): void => {
+      const upper = new THREE.Group(); upper.name = `${label}UpperArm`; upper.position.set(side * 0.38, 0.18, 0); upperTorso.add(upper)
+      makeMesh(`${label}UpperArmMesh`, new THREE.CapsuleGeometry(0.09, 0.35, 6, 10), bodyMaterial, upper, new THREE.Vector3(0, -0.23, 0))
+      const lower = new THREE.Group(); lower.name = `${label}LowerArm`; lower.position.y = -0.48; upper.add(lower)
+      makeMesh(`${label}LowerArmMesh`, new THREE.CapsuleGeometry(0.075, 0.32, 6, 10), bodyMaterial, lower, new THREE.Vector3(0, -0.22, 0))
+      const hand = new THREE.Group(); hand.name = `${label}Hand`; hand.position.y = -0.47; lower.add(hand)
+      makeMesh(`${label}HandMesh`, new THREE.SphereGeometry(0.09, 12, 8), bodyMaterial, hand)
+    }
+    arm(-1, 'Left'); arm(1, 'Right')
 
-    // Keep the R15 nomenclature visible for the future GLB adapter.
-    group.userData.r15Parts = [
-      'Head', 'UpperTorso', 'LowerTorso', 'LeftUpperArm', 'LeftLowerArm', 'LeftHand',
-      'RightUpperArm', 'RightLowerArm', 'RightHand', 'LeftUpperLeg', 'LeftLowerLeg',
-      'LeftFoot', 'RightUpperLeg', 'RightLowerLeg', 'RightFoot',
-    ]
+    const leg = (side: number, label: string): void => {
+      const upper = new THREE.Group(); upper.name = `${label}UpperLeg`; upper.position.set(side * 0.16, -0.32, 0); lowerTorso.add(upper)
+      makeMesh(`${label}UpperLegMesh`, new THREE.CapsuleGeometry(0.11, 0.5, 6, 10), bodyMaterial, upper, new THREE.Vector3(0, -0.3, 0))
+      const lower = new THREE.Group(); lower.name = `${label}LowerLeg`; lower.position.y = -0.62; upper.add(lower)
+      makeMesh(`${label}LowerLegMesh`, new THREE.CapsuleGeometry(0.085, 0.48, 6, 10), bodyMaterial, lower, new THREE.Vector3(0, -0.28, 0))
+      const foot = new THREE.Group(); foot.name = `${label}Foot`; foot.position.y = -0.58; lower.add(foot)
+      makeMesh(`${label}FootMesh`, new THREE.BoxGeometry(0.14, 0.32, 0.15), bodyMaterial, foot, new THREE.Vector3(0, -0.15, 0))
+    }
+    leg(-1, 'Left'); leg(1, 'Right')
+
+    group.userData.r15Parts = ['LowerTorso', 'UpperTorso', 'Head', 'LeftUpperArm', 'LeftLowerArm', 'LeftHand', 'RightUpperArm', 'RightLowerArm', 'RightHand', 'LeftUpperLeg', 'LeftLowerLeg', 'LeftFoot', 'RightUpperLeg', 'RightLowerLeg', 'RightFoot']
     return group
-  }
-
-  private applyProceduralPose(time: number): void {
-    const leg = this.proceduralAvatar.getObjectByName('RightUpperLeg')
-    if (!leg) return
-    const progress = Math.min(1, time / DEMO_DURATION)
-    let lift = 0
-    if (progress < 0.38) lift = THREE.MathUtils.smoothstep(progress / 0.38, 0, 1) * 0.14
-    else if (progress < 0.66) lift = 0.14 + THREE.MathUtils.smoothstep((progress - 0.38) / 0.28, 0, 1) * 1.28
-    else lift = 1.42
-    leg.rotation.x = lift
   }
 
   private applyModelPose(time: number): void {
@@ -348,53 +305,11 @@ export class DemoScene {
     // Le déplacement longitudinal reproduit l’approche du jury : les pieds,
     // puis les genoux passent la ligne rouge avant que les fesses s’y arrêtent.
     const model = this.scene.getObjectByName('R15_Model')
-    if (model) model.position.x = 0.2 + THREE.MathUtils.smoothstep(Math.min(time / 3, 1), 0, 1) * 0.73
+    if (model) model.position.x = 0.2
 
     // Les membres sont désormais pilotés exclusivement par la pose Roblox.
     // Aucune correction d’axe ou animation procédurale ne doit l’écraser :
     // la godille sera réintroduite plus tard comme une vraie séquence de poses.
   }
 
-  private async tryLoadModel(): Promise<void> {
-    const loader = new GLTFLoader()
-    for (const url of MODEL_CANDIDATES) {
-      try {
-        const gltf = await loader.loadAsync(url)
-        const model = gltf.scene
-        model.name = 'R15_Model'
-        model.scale.setScalar(2.25)
-        // Le GLB est exporté avec son axe pieds-tête localement Z. Une rotation
-        // autour de Y le couche sur l’axe longitudinal X ; la scène est ensuite
-        // lue depuis Z, ce qui donne une vue latérale juge.
-        // Le GLB arrive sur le côté ; cette rotation le couche sur l’axe de
-        // nage sans le sortir du niveau de la surface de l’eau.
-        model.rotation.set(0, Math.PI / 2, 0)
-        // Le pivot d’export est sous le mannequin : ce décalage place le dos
-        // au niveau de la surface de l’eau plutôt que trop haut dans la scène.
-        model.position.set(0, 0.72, 0)
-        model.traverse(object => {
-          const mesh = object as THREE.Mesh
-          if (mesh.isMesh) {
-            mesh.castShadow = true
-            mesh.receiveShadow = true
-          }
-        })
-        this.scene.remove(this.proceduralAvatar)
-        this.scene.add(model)
-        this.poseEngine = new PoseEngine(model)
-        this.mixerForModel = gltf.animations.length > 0 ? new THREE.AnimationMixer(model) : undefined
-        if (this.mixerForModel && gltf.animations[0]) {
-          const action = this.mixerForModel.clipAction(gltf.animations[0])
-          // L’animation fournie est une relaxation debout ; elle ne doit pas
-          // imposer une pose latérale à la démonstration aquatique.
-          action.stop()
-        }
-        this.modelLoaded = true
-        this.applyModelPose(0)
-        return
-      } catch {
-        // The procedural R15 remains visible until the generated asset is registered.
-      }
-    }
-  }
 }
