@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { Renderer } from './engine/renderer'
+import { PoseEngine } from './choreography/pose-engine'
+import { POSE_STORE } from './choreography/pose-store'
 
 export type DemoMarker = {
   id: string
@@ -50,6 +52,8 @@ export class DemoScene {
   private modelRightArm?: THREE.Object3D
   private modelRightForeArm?: THREE.Object3D
   private modelRightHand?: THREE.Object3D
+  private poseEngine?: PoseEngine
+  private posePhase = ''
   private readonly modelRightUpLegBaseRotation = new THREE.Euler()
   private readonly modelRightLegBaseRotation = new THREE.Euler()
   private readonly modelRightFootBaseRotation = new THREE.Euler()
@@ -70,11 +74,17 @@ export class DemoScene {
     this.scene.fog = new THREE.Fog('#dfeceb', 9, 26)
 
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100)
-    this.camera.position.set(4.4, 3.15, 5.9)
+    // Vue juge : l’axe longitudinal de la nageuse est X. La caméra se place
+    // sur le côté du bassin (axe Z) afin de voir toute la nageuse, des pieds
+    // à la tête, et de lire l’angle de la jambe dans le plan de l’image.
+    this.camera.position.set(0, 3.35, 7.4)
 
     this.controls = new OrbitControls(this.camera, renderer.canvas)
-    this.controls.target.set(0, 1.25, 0)
+    this.controls.target.set(0, 1.45, 0)
     this.controls.enableDamping = true
+    this.controls.enableRotate = false
+    this.controls.enableZoom = false
+    this.controls.enablePan = false
     this.controls.dampingFactor = 0.08
     this.controls.minDistance = 3.4
     this.controls.maxDistance = 9
@@ -225,8 +235,8 @@ export class DemoScene {
   private addGuides(): void {
     const surface = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(-2.8, 1.48, 0),
-        new THREE.Vector3(2.8, 1.48, 0),
+        new THREE.Vector3(0, 1.48, -2.8),
+        new THREE.Vector3(0, 1.48, 2.8),
       ]),
       new THREE.LineBasicMaterial({ color: '#c36942' }),
     )
@@ -345,6 +355,13 @@ export class DemoScene {
     const leg = this.modelRightUpLeg
     if (!leg || !this.modelRightLeg) return
     const progress = Math.min(1, time / DEMO_DURATION)
+    const phase = time < 3 ? 'back-layout' : 'ballet-leg-right'
+    if (phase !== this.posePhase && this.poseEngine) {
+      const pose = phase === 'back-layout' ? POSE_STORE.BP1_BackLayout.angles : POSE_STORE.BP3_BalletLeg.right
+      if (pose) this.poseEngine.transitionTo(pose, performance.now(), phase === 'back-layout' ? 0.2 : 2)
+      this.posePhase = phase
+    }
+    this.poseEngine?.update(performance.now())
     const bend = progress < 0.3
       ? 0
       : progress < 0.5
@@ -354,10 +371,17 @@ export class DemoScene {
           : 0
     const extension = progress < 0.5 ? 0 : progress < 0.75 ? THREE.MathUtils.smoothstep((progress - 0.5) / 0.25, 0, 1) : 1
 
+    // Le déplacement longitudinal reproduit l’approche du jury : les pieds,
+    // puis les genoux passent la ligne rouge avant que les fesses s’y arrêtent.
+    const model = this.scene.getObjectByName('R15_Model')
+    if (model) model.position.x = 0.2 + THREE.MathUtils.smoothstep(Math.min(time / 3, 1), 0, 1) * 0.73
+
     // Sur le dos : la jambe gauche reste dans l’axe du corps, la droite
     // fléchit au genou puis s’élève tendue à 90° de la jambe gauche.
-    leg.rotation.copy(this.modelRightUpLegBaseRotation)
-    leg.rotation.y += extension * Math.PI / 2
+    if (!this.poseEngine) {
+      leg.rotation.copy(this.modelRightUpLegBaseRotation)
+      leg.rotation.y += extension * Math.PI / 2
+    }
     this.modelRightLeg.rotation.copy(this.modelRightLegBaseRotation)
     this.modelRightLeg.rotation.x += bend * Math.PI / 2
     if (this.modelRightFoot) {
@@ -426,12 +450,14 @@ export class DemoScene {
         const gltf = await loader.loadAsync(url)
         const model = gltf.scene
         model.name = 'R15_Model'
-        model.scale.setScalar(1.7)
-        // Le GLB est exporté debout. Rotation autour de X = position
-        // horizontale ; rotation autour de Z = roulis dorsal (face vers le ciel).
-        model.rotation.set(Math.PI / 2, 0, Math.PI / 2)
-        model.rotateY(Math.PI / 2)
-        model.position.set(0, 1.45, 0)
+        model.scale.setScalar(2.25)
+        // Le GLB est exporté avec son axe pieds-tête localement Z. Une rotation
+        // autour de Y le couche sur l’axe longitudinal X ; la scène est ensuite
+        // lue depuis Z, ce qui donne une vue latérale juge.
+        model.rotation.set(0, Math.PI / 2, 0)
+        // Le pivot d’export est sous le mannequin : ce décalage place le dos
+        // au niveau de la surface de l’eau plutôt que trop haut dans la scène.
+        model.position.set(0, 0.72, 0)
         model.traverse(object => {
           const mesh = object as THREE.Mesh
           if (mesh.isMesh) {
@@ -473,6 +499,7 @@ export class DemoScene {
         })
         this.scene.remove(this.proceduralAvatar)
         this.scene.add(model)
+        this.poseEngine = new PoseEngine(model)
         this.mixerForModel = gltf.animations.length > 0 ? new THREE.AnimationMixer(model) : undefined
         if (this.mixerForModel && gltf.animations[0]) {
           const action = this.mixerForModel.clipAction(gltf.animations[0])
