@@ -37,6 +37,11 @@ export class DemoScene {
   private readonly proceduralAvatar: THREE.Group
   private mixerForModel?: THREE.AnimationMixer
   private modelRightUpLeg?: THREE.Object3D
+  private modelRightLeg?: THREE.Object3D
+  private modelRightFoot?: THREE.Object3D
+  private readonly modelRightUpLegBaseRotation = new THREE.Euler()
+  private readonly modelRightLegBaseRotation = new THREE.Euler()
+  private readonly modelRightFootBaseRotation = new THREE.Euler()
   private modelLoaded = false
   private elapsed = 0
   private playing = false
@@ -324,13 +329,27 @@ export class DemoScene {
 
   private applyModelPose(time: number): void {
     const leg = this.modelRightUpLeg
-    if (!leg) return
+    if (!leg || !this.modelRightLeg) return
     const progress = Math.min(1, time / DEMO_DURATION)
-    let lift = 0
-    if (progress < 0.38) lift = THREE.MathUtils.smoothstep(progress / 0.38, 0, 1) * 0.12
-    else if (progress < 0.66) lift = 0.12 + THREE.MathUtils.smoothstep((progress - 0.38) / 0.28, 0, 1) * 1.18
-    else lift = 1.3
-    leg.rotation.x += lift
+    const bend = progress < 0.3
+      ? 0
+      : progress < 0.5
+        ? THREE.MathUtils.smoothstep((progress - 0.3) / 0.2, 0, 1)
+        : progress < 0.75
+          ? 1 - THREE.MathUtils.smoothstep((progress - 0.5) / 0.25, 0, 1)
+          : 0
+    const extension = progress < 0.5 ? 0 : progress < 0.75 ? THREE.MathUtils.smoothstep((progress - 0.5) / 0.25, 0, 1) : 1
+
+    // Sur le dos : la jambe gauche reste dans l’axe du corps, la droite
+    // fléchit au genou puis s’élève tendue à 90° de la jambe gauche.
+    leg.rotation.copy(this.modelRightUpLegBaseRotation)
+    leg.rotation.y += extension * Math.PI / 2
+    this.modelRightLeg.rotation.copy(this.modelRightLegBaseRotation)
+    this.modelRightLeg.rotation.x += bend * Math.PI / 2
+    if (this.modelRightFoot) {
+      this.modelRightFoot.rotation.copy(this.modelRightFootBaseRotation)
+      this.modelRightFoot.rotation.x -= bend * Math.PI / 2
+    }
   }
 
   private async tryLoadModel(): Promise<void> {
@@ -341,7 +360,10 @@ export class DemoScene {
         const model = gltf.scene
         model.name = 'R15_Model'
         model.scale.setScalar(1.7)
-        model.rotation.x = Math.PI / 2
+        // Le GLB est exporté debout. Rotation autour de X = position
+        // horizontale ; rotation autour de Z = roulis dorsal (face vers le ciel).
+        model.rotation.set(Math.PI / 2, 0, Math.PI / 2)
+        model.rotateY(Math.PI / 2)
         model.position.set(0, 1.45, 0.2)
         model.traverse(object => {
           const mesh = object as THREE.Mesh
@@ -349,17 +371,27 @@ export class DemoScene {
             mesh.castShadow = true
             mesh.receiveShadow = true
           }
-          if (object.name === 'mixamorig:RightUpLeg' || object.name === 'RightUpLeg') this.modelRightUpLeg = object
+          if (object.name === 'mixamorigRightUpLeg' || object.name === 'RightUpLeg') {
+            this.modelRightUpLeg = object
+            this.modelRightUpLegBaseRotation.copy(object.rotation)
+          }
+          if (object.name === 'mixamorigRightLeg' || object.name === 'RightLeg') {
+            this.modelRightLeg = object
+            this.modelRightLegBaseRotation.copy(object.rotation)
+          }
+          if (object.name === 'mixamorigRightFoot' || object.name === 'RightFoot') {
+            this.modelRightFoot = object
+            this.modelRightFootBaseRotation.copy(object.rotation)
+          }
         })
         this.scene.remove(this.proceduralAvatar)
         this.scene.add(model)
         this.mixerForModel = gltf.animations.length > 0 ? new THREE.AnimationMixer(model) : undefined
         if (this.mixerForModel && gltf.animations[0]) {
           const action = this.mixerForModel.clipAction(gltf.animations[0])
-          action.reset()
-          action.setLoop(THREE.LoopRepeat, Infinity)
-          action.play()
-          this.mixerForModel.timeScale = this.speed
+          // L’animation fournie est une relaxation debout ; elle ne doit pas
+          // imposer une pose latérale à la démonstration aquatique.
+          action.stop()
         }
         this.modelLoaded = true
         this.applyModelPose(0)
