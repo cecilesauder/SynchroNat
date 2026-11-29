@@ -14,7 +14,7 @@ export type DemoMarker = {
 export const DEMO_DURATION = 8
 export const DEMO_MARKERS: DemoMarker[] = [
   { id: 'start', label: 'Position de départ', at: 0 },
-  { id: 'voilier', label: 'Voilier', at: 3 },
+    { id: 'bent-knee', label: 'Jambe pliée droite', at: 3 },
   { id: 'ballet', label: 'Ballet leg', at: 5 },
   { id: 'hold', label: 'Maintien', at: 6.2 },
 ]
@@ -38,28 +38,8 @@ export class DemoScene {
   private readonly avatar: THREE.Group
   private readonly proceduralAvatar: THREE.Group
   private mixerForModel?: THREE.AnimationMixer
-  private modelRightUpLeg?: THREE.Object3D
-  private modelRightLeg?: THREE.Object3D
-  private modelRightFoot?: THREE.Object3D
-  private modelLeftFoot?: THREE.Object3D
-  private modelLeftToe?: THREE.Object3D
-  private modelRightToe?: THREE.Object3D
-  private modelLeftShoulder?: THREE.Object3D
-  private modelLeftArm?: THREE.Object3D
-  private modelLeftForeArm?: THREE.Object3D
-  private modelLeftHand?: THREE.Object3D
-  private modelRightShoulder?: THREE.Object3D
-  private modelRightArm?: THREE.Object3D
-  private modelRightForeArm?: THREE.Object3D
-  private modelRightHand?: THREE.Object3D
   private poseEngine?: PoseEngine
   private posePhase = ''
-  private readonly modelRightUpLegBaseRotation = new THREE.Euler()
-  private readonly modelRightLegBaseRotation = new THREE.Euler()
-  private readonly modelRightFootBaseRotation = new THREE.Euler()
-  private readonly modelLeftFootBaseRotation = new THREE.Euler()
-  private readonly modelLeftToeBaseRotation = new THREE.Euler()
-  private readonly modelRightToeBaseRotation = new THREE.Euler()
   private modelLoaded = false
   private elapsed = 0
   private playing = false
@@ -352,95 +332,27 @@ export class DemoScene {
   }
 
   private applyModelPose(time: number): void {
-    const leg = this.modelRightUpLeg
-    if (!leg || !this.modelRightLeg) return
-    const progress = Math.min(1, time / DEMO_DURATION)
-    const phase = time < 3 ? 'back-layout' : 'ballet-leg-right'
-    if (phase !== this.posePhase && this.poseEngine) {
-      const pose = phase === 'back-layout' ? POSE_STORE.BP1_BackLayout.angles : POSE_STORE.BP3_BalletLeg.right
-      if (pose) this.poseEngine.transitionTo(pose, performance.now(), phase === 'back-layout' ? 0.2 : 2)
+    if (!this.poseEngine) return
+    const phase = time < 3 ? 'back-layout' : time < 5 ? 'bent-knee-back-layout-right' : 'ballet-leg-right'
+    if (phase !== this.posePhase) {
+      const pose = phase === 'back-layout'
+        ? POSE_STORE.BP1_BackLayout.angles
+        : phase === 'bent-knee-back-layout-right'
+          ? POSE_STORE.BP14b_BentKneeBackLayout.right
+          : POSE_STORE.BP3_BalletLeg.right
+      if (pose) this.poseEngine.transitionTo(pose, performance.now(), phase === 'back-layout' ? 0.2 : 1.5)
       this.posePhase = phase
     }
-    this.poseEngine?.update(performance.now())
-    const bend = progress < 0.3
-      ? 0
-      : progress < 0.5
-        ? THREE.MathUtils.smoothstep((progress - 0.3) / 0.2, 0, 1)
-        : progress < 0.75
-          ? 1 - THREE.MathUtils.smoothstep((progress - 0.5) / 0.25, 0, 1)
-          : 0
-    const extension = progress < 0.5 ? 0 : progress < 0.75 ? THREE.MathUtils.smoothstep((progress - 0.5) / 0.25, 0, 1) : 1
+    this.poseEngine.update(performance.now())
 
     // Le déplacement longitudinal reproduit l’approche du jury : les pieds,
     // puis les genoux passent la ligne rouge avant que les fesses s’y arrêtent.
     const model = this.scene.getObjectByName('R15_Model')
     if (model) model.position.x = 0.2 + THREE.MathUtils.smoothstep(Math.min(time / 3, 1), 0, 1) * 0.73
 
-    // Sur le dos : la jambe gauche reste dans l’axe du corps, la droite
-    // fléchit au genou puis s’élève tendue à 90° de la jambe gauche.
-    if (!this.poseEngine) {
-      leg.rotation.copy(this.modelRightUpLegBaseRotation)
-      leg.rotation.y += extension * Math.PI / 2
-    }
-    this.modelRightLeg.rotation.copy(this.modelRightLegBaseRotation)
-    this.modelRightLeg.rotation.x += bend * Math.PI / 2
-    if (this.modelRightFoot) {
-      this.modelRightFoot.rotation.copy(this.modelRightFootBaseRotation)
-      this.modelRightFoot.rotation.x -= bend * Math.PI / 2
-    }
-    this.applyPointedFeet()
-    this.applySculling(time)
-  }
-
-  private applyPointedFeet(): void {
-    if (this.modelLeftFoot) {
-      this.modelLeftFoot.rotation.copy(this.modelLeftFootBaseRotation)
-      this.modelLeftFoot.rotation.z -= 0.16
-    }
-    if (this.modelRightFoot) this.modelRightFoot.rotation.z = this.modelRightFootBaseRotation.z - 0.16
-    if (this.modelLeftToe) {
-      this.modelLeftToe.rotation.copy(this.modelLeftToeBaseRotation)
-      this.modelLeftToe.rotation.x -= 0.12
-    }
-    if (this.modelRightToe) {
-      this.modelRightToe.rotation.copy(this.modelRightToeBaseRotation)
-      this.modelRightToe.rotation.x -= 0.12
-    }
-  }
-
-  private applySculling(time: number): void {
-    const phase = time < 3
-      ? time * Math.PI * 1.4
-      : 3 * Math.PI * 1.4 + (time - 3) * Math.PI * 6.4
-    const stroke = (side: number): THREE.Vector3 => new THREE.Vector3(
-      -0.82 + 0.06 * Math.sin(phase + side * Math.PI) * Math.cos(phase + side * Math.PI),
-      1.49,
-      side * 0.13 + 0.045 * Math.sin(phase + side * Math.PI),
-    )
-    this.poseArmUnderHips(this.modelLeftShoulder, this.modelLeftArm, this.modelLeftForeArm, this.modelLeftHand, stroke(-1))
-    this.poseArmUnderHips(this.modelRightShoulder, this.modelRightArm, this.modelRightForeArm, this.modelRightHand, stroke(1))
-  }
-
-  private poseArmUnderHips(shoulder: THREE.Object3D | undefined, arm: THREE.Object3D | undefined, foreArm: THREE.Object3D | undefined, hand: THREE.Object3D | undefined, target: THREE.Vector3): void {
-    if (!shoulder || !arm || !foreArm || !hand || !shoulder.parent || !arm.parent || !foreArm.parent) return
-    const elbow = target.clone().add(new THREE.Vector3(-0.22, 0.03, 0))
-    this.aimBoneAt(shoulder, arm, elbow)
-    this.aimBoneAt(arm, foreArm, target)
-    this.aimBoneAt(foreArm, hand, target)
-  }
-
-  private aimBoneAt(bone: THREE.Object3D, child: THREE.Object3D, target: THREE.Vector3): void {
-    bone.updateWorldMatrix(true, false)
-    child.updateWorldMatrix(true, false)
-    const bonePosition = new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld)
-    const childPosition = new THREE.Vector3().setFromMatrixPosition(child.matrixWorld)
-    const currentDirection = childPosition.sub(bonePosition).normalize()
-    const desiredDirection = target.clone().sub(bonePosition).normalize()
-    const worldDelta = new THREE.Quaternion().setFromUnitVectors(currentDirection, desiredDirection)
-    const worldRotation = bone.getWorldQuaternion(new THREE.Quaternion())
-    const desiredWorldRotation = worldDelta.multiply(worldRotation)
-    const parentWorldRotation = bone.parent?.getWorldQuaternion(new THREE.Quaternion())
-    if (parentWorldRotation) bone.quaternion.copy(parentWorldRotation.invert().multiply(desiredWorldRotation))
+    // Les membres sont désormais pilotés exclusivement par la pose Roblox.
+    // Aucune correction d’axe ou animation procédurale ne doit l’écraser :
+    // la godille sera réintroduite plus tard comme une vraie séquence de poses.
   }
 
   private async tryLoadModel(): Promise<void> {
@@ -464,38 +376,6 @@ export class DemoScene {
             mesh.castShadow = true
             mesh.receiveShadow = true
           }
-          if (object.name === 'mixamorigRightUpLeg' || object.name === 'RightUpLeg') {
-            this.modelRightUpLeg = object
-            this.modelRightUpLegBaseRotation.copy(object.rotation)
-          }
-          if (object.name === 'mixamorigRightLeg' || object.name === 'RightLeg') {
-            this.modelRightLeg = object
-            this.modelRightLegBaseRotation.copy(object.rotation)
-          }
-          if (object.name === 'mixamorigRightFoot' || object.name === 'RightFoot') {
-            this.modelRightFoot = object
-            this.modelRightFootBaseRotation.copy(object.rotation)
-          }
-          if (object.name === 'mixamorigLeftFoot') {
-            this.modelLeftFoot = object
-            this.modelLeftFootBaseRotation.copy(object.rotation)
-          }
-          if (object.name === 'mixamorigLeftToeBase') {
-            this.modelLeftToe = object
-            this.modelLeftToeBaseRotation.copy(object.rotation)
-          }
-          if (object.name === 'mixamorigRightToeBase') {
-            this.modelRightToe = object
-            this.modelRightToeBaseRotation.copy(object.rotation)
-          }
-          if (object.name === 'mixamorigLeftShoulder') this.modelLeftShoulder = object
-          if (object.name === 'mixamorigLeftArm') this.modelLeftArm = object
-          if (object.name === 'mixamorigLeftForeArm') this.modelLeftForeArm = object
-          if (object.name === 'mixamorigLeftHand') this.modelLeftHand = object
-          if (object.name === 'mixamorigRightShoulder') this.modelRightShoulder = object
-          if (object.name === 'mixamorigRightArm') this.modelRightArm = object
-          if (object.name === 'mixamorigRightForeArm') this.modelRightForeArm = object
-          if (object.name === 'mixamorigRightHand') this.modelRightHand = object
         })
         this.scene.remove(this.proceduralAvatar)
         this.scene.add(model)

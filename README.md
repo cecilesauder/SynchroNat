@@ -5,10 +5,10 @@ Prototype web en français pour préparer et observer les épreuves du SynchroNa
 ## Fonctionnalités actuelles
 
 - Scène aquatique Three.js avec ligne rouge représentant le milieu du jury.
-- Vue juge fixe, placée dans l’axe pieds-tête de la nageuse.
+- Vue juge fixe, placée sur le côté pour voir la nageuse des pieds à la tête.
 - Déplacement longitudinal de la nageuse : les pieds, puis les genoux, puis les fesses franchissent la ligne avant l’arrêt des fesses sur la ligne rouge.
 - Base de poses R15 adaptée depuis la base Roblox fournie par l’utilisatrice.
-- Moteur d’enchaînement TypeScript avec interpolation angulaire par le chemin le plus court.
+- Moteur d’enchaînement TypeScript avec interpolation quaternion locale, sans permutation arbitraire des axes.
 - Transitions entre poses absolues, indépendantes du déplacement de la racine.
 - Démonstration du ballet leg droit avec extension verticale et pieds en pointe.
 - Progression conservée localement, modes Nageur·euse et Juge.
@@ -18,7 +18,7 @@ Prototype web en français pour préparer et observer les épreuves du SynchroNa
 | Fichier | Rôle |
 | --- | --- |
 | `src/choreography/pose-store.ts` | Base TypeScript des figures et angles R15 extraite de `animstore.txt`. Les figures symétriques utilisent `angles`, les figures asymétriques `left` et `right`. |
-| `src/choreography/pose-engine.ts` | Moteur d’interpolation des articulations. Il capture la pose courante, calcule une cible absolue et interpole chaque axe par le chemin angulaire le plus court. |
+| `src/choreography/pose-engine.ts` | Adaptateur du `Motor6D.Transform` Roblox vers les os du GLB. Il conserve la pose de repos, applique une correction locale par quaternion et interpole entre deux poses. |
 | `src/demo.ts` | Adaptateur Three.js du rig GLB, timeline, caméra juge, déplacement de la racine et superposition des mouvements spécifiques à la godille. |
 | `src/main.ts` | Interface française et fiche pédagogique. |
 | `public/assets/models/` | Modèles GLB versionnés directement dans le dépôt. |
@@ -28,7 +28,9 @@ Le moteur est volontairement séparé en deux niveaux, comme dans `MoteurChoregr
 1. les articulations reçoivent des cibles de pose absolues et interpolées ;
 2. la racine du mannequin est déplacée séparément sur l’axe de nage, sans contaminer les angles des membres.
 
-Les angles de `pose-store.ts` restent en degrés et dans la nomenclature Roblox (`RightUpperLeg`, `LeftFoot`, etc.). `pose-engine.ts` assure la conversion vers les axes locaux observés dans le GLB Mixamo/R15. Cette conversion est centralisée dans `SOURCE_TO_GLTF` et `sourceToThree`, afin de pouvoir être calibrée sans réécrire la base de données.
+Les angles de `pose-store.ts` restent en degrés et dans la nomenclature Roblox (`RightUpperLeg`, `LeftFoot`, etc.). Le moteur les traite comme des corrections locales équivalentes à `Motor6D.Transform`, et non comme des rotations absolues de l’os. Il n’y a volontairement pas de permutation globale des axes selon le type de membre : le calibrage du rig doit rester séparé de la base de figures.
+
+La démonstration actuelle enchaîne `BP1_BackLayout`, `BP14b_BentKneeBackLayout` côté droit, puis `BP3_BalletLeg` côté droit. Les mouvements procéduraux de bras et de jambes ont été retirés pendant cette phase de calibration afin de ne pas écraser les poses issues de la base Roblox.
 
 ## Installer et lancer
 
@@ -55,6 +57,6 @@ Le moteur Roblox fourni utilisait un métronome et des beats. Le prototype web r
 ## Limites connues du prototype
 
 - La caméra juge est volontairement fixe afin de calibrer l’observation. Une caméra libre pourra être réintroduite dans un mode d’étude distinct.
-- Les rotations Roblox et les rotations locales du GLB ne sont pas mathématiquement identiques ; leur conversion est centralisée et devra être calibrée figure par figure avec les guides officiels.
-- La godille est représentée par une animation procédurale de petites oscillations rapides des bras sous les fesses. Pour une reproduction biomécanique fidèle, il faudra compléter la base par des poses de mains et de coudes validées.
+- Les rotations Roblox et les rotations locales du GLB ne sont pas mathématiquement identiques ; l’application locale par quaternion constitue une première calibration du joint, qui devra être vérifiée sur les poses BP1, BP14b et BP3.
+- La godille procédurale est désactivée pendant cette calibration afin de ne pas modifier les positions provenant de la base Roblox. Elle sera réintroduite sous forme d’une séquence validée de poses.
 - Le prototype ne remplace pas un encadrement ni une évaluation officielle.

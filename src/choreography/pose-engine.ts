@@ -9,7 +9,7 @@
 import * as THREE from 'three'
 import type { PoseAngles } from './pose-store'
 
-export type PoseFrame = Record<string, [number, number, number]>
+export type PoseFrame = Record<string, THREE.Quaternion>
 
 export type R15Rig = Map<string, THREE.Object3D>
 
@@ -33,26 +33,24 @@ const SOURCE_TO_GLTF: Record<string, string> = {
 
 const DEG = Math.PI / 180
 
-/** Convertit les axes Roblox vers les axes locaux observés sur le GLB Mixamo. */
-function sourceToThree(name: string, angles: [number, number, number]): THREE.Euler {
+/**
+ * Convertit uniquement les unités et l’ordre de rotation de Roblox.
+ *
+ * Les valeurs de la base ne sont pas des rotations absolues du squelette :
+ * Roblox les applique comme `Motor6D.Transform`, donc comme une correction
+ * locale postérieure à l’orientation native du joint. Il ne faut pas permuter
+ * les axes selon le type de membre : cela détruirait la correspondance testée
+ * dans Studio. La conversion de repère éventuelle appartient au calibrage du
+ * rig, pas à la base de figures.
+ */
+function sourceToThree(angles: [number, number, number]): THREE.Quaternion {
   const [x, y, z] = angles
-  if (name.endsWith('UpperLeg')) return new THREE.Euler(y * DEG, x * DEG, z * DEG, 'XYZ')
-  if (name.endsWith('LowerLeg')) return new THREE.Euler(x * DEG, y * DEG, z * DEG, 'XYZ')
-  if (name.endsWith('Foot')) return new THREE.Euler(y * DEG, z * DEG, x * DEG, 'XYZ')
-  return new THREE.Euler(x * DEG, y * DEG, z * DEG, 'XYZ')
-}
-
-function shortestDelta(from: number, to: number): number {
-  const full = Math.PI * 2
-  let delta = (to - from) % full
-  if (delta > Math.PI) delta -= full
-  if (delta < -Math.PI) delta += full
-  return delta
+  return new THREE.Quaternion().setFromEuler(new THREE.Euler(x * DEG, y * DEG, z * DEG, 'XYZ'))
 }
 
 export class PoseEngine {
   private readonly rig: R15Rig
-  private readonly rest = new Map<string, THREE.Euler>()
+  private readonly rest = new Map<string, THREE.Quaternion>()
   private from: PoseFrame = {}
   private to: PoseFrame = {}
   private startedAt = 0
@@ -64,13 +62,13 @@ export class PoseEngine {
       const sourceName = Object.entries(SOURCE_TO_GLTF).find(([, gltfName]) => gltfName === object.name)?.[0]
       if (!sourceName) return
       this.rig.set(sourceName, object)
-      this.rest.set(sourceName, object.rotation.clone())
+      this.rest.set(sourceName, object.quaternion.clone())
     })
   }
 
   captureCurrent(): PoseFrame {
     const frame: PoseFrame = {}
-    for (const [name, bone] of this.rig) frame[name] = [bone.rotation.x, bone.rotation.y, bone.rotation.z]
+    for (const [name, bone] of this.rig) frame[name] = bone.quaternion.clone()
     return frame
   }
 
@@ -80,8 +78,8 @@ export class PoseEngine {
     for (const [name, raw] of Object.entries(angles)) {
       const rest = this.rest.get(name)
       if (!rest) continue
-      const target = sourceToThree(name, raw)
-      this.to[name] = [rest.x + target.x, rest.y + target.y, rest.z + target.z]
+      // Equivalent Three.js operation to Motor6D.Transform: rest * localDelta.
+      this.to[name] = rest.clone().multiply(sourceToThree(raw)).normalize()
     }
     this.startedAt = now
     this.duration = Math.max(0.01, duration)
@@ -90,13 +88,9 @@ export class PoseEngine {
   update(now: number): void {
     const progress = THREE.MathUtils.clamp((now - this.startedAt) / this.duration, 0, 1)
     for (const [name, bone] of this.rig) {
-      const start = this.from[name] ?? [bone.rotation.x, bone.rotation.y, bone.rotation.z]
+      const start = this.from[name] ?? bone.quaternion
       const target = this.to[name] ?? start
-      bone.rotation.set(
-        start[0] + shortestDelta(start[0], target[0]) * progress,
-        start[1] + shortestDelta(start[1], target[1]) * progress,
-        start[2] + shortestDelta(start[2], target[2]) * progress,
-      )
+      bone.quaternion.copy(start).slerp(target, progress)
     }
   }
 }
