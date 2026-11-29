@@ -6,11 +6,11 @@ import { DEMO_DURATION, DEMO_MARKERS, DemoScene } from './demo'
 const FIGURE = {
   title: 'Prise de ballet leg',
   subtitle: 'SynchroNat Découverte · Technique',
-  description: 'Commencer en position allongée sur le dos. Une jambe reste en permanence à la surface. L’autre jambe monte le long de l’intérieur de la jambe tendue jusqu’à la position ballet leg.',
-  start: 'Allongée sur le dos',
-  transition: 'Position voilier, puis extension de la jambe',
+  description: 'Commencer allongée sur le dos, fesses sur la ligne rouge, tête orientée vers le plafond et pointes de pieds tendues. Les mains sont placées sous les fesses, paumes vers le bas, pour une godille lente puis accélérée.',
+  start: 'Dos à la surface, fesses sur la ligne rouge, mains sous les fesses',
+  transition: 'Godille accélérée, genou droit plié puis déplié vers le voilier',
   end: 'Ballet leg, jambe tendue à la verticale',
-  criteria: ['Cuisse verticale en position voilier', 'Jambe tendue verticale en ballet leg'],
+  criteria: ['Tête face au plafond et pointes de pieds tendues', 'Mains sous les fesses, paumes vers le bas, godille en petits huit', 'Jambe droite tendue verticale en ballet leg'],
 }
 
 async function boot(): Promise<void> {

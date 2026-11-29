@@ -39,9 +39,23 @@ export class DemoScene {
   private modelRightUpLeg?: THREE.Object3D
   private modelRightLeg?: THREE.Object3D
   private modelRightFoot?: THREE.Object3D
+  private modelLeftFoot?: THREE.Object3D
+  private modelLeftToe?: THREE.Object3D
+  private modelRightToe?: THREE.Object3D
+  private modelLeftShoulder?: THREE.Object3D
+  private modelLeftArm?: THREE.Object3D
+  private modelLeftForeArm?: THREE.Object3D
+  private modelLeftHand?: THREE.Object3D
+  private modelRightShoulder?: THREE.Object3D
+  private modelRightArm?: THREE.Object3D
+  private modelRightForeArm?: THREE.Object3D
+  private modelRightHand?: THREE.Object3D
   private readonly modelRightUpLegBaseRotation = new THREE.Euler()
   private readonly modelRightLegBaseRotation = new THREE.Euler()
   private readonly modelRightFootBaseRotation = new THREE.Euler()
+  private readonly modelLeftFootBaseRotation = new THREE.Euler()
+  private readonly modelLeftToeBaseRotation = new THREE.Euler()
+  private readonly modelRightToeBaseRotation = new THREE.Euler()
   private modelLoaded = false
   private elapsed = 0
   private playing = false
@@ -350,6 +364,59 @@ export class DemoScene {
       this.modelRightFoot.rotation.copy(this.modelRightFootBaseRotation)
       this.modelRightFoot.rotation.x -= bend * Math.PI / 2
     }
+    this.applyPointedFeet()
+    this.applySculling(time)
+  }
+
+  private applyPointedFeet(): void {
+    if (this.modelLeftFoot) {
+      this.modelLeftFoot.rotation.copy(this.modelLeftFootBaseRotation)
+      this.modelLeftFoot.rotation.z -= 0.16
+    }
+    if (this.modelRightFoot) this.modelRightFoot.rotation.z = this.modelRightFootBaseRotation.z - 0.16
+    if (this.modelLeftToe) {
+      this.modelLeftToe.rotation.copy(this.modelLeftToeBaseRotation)
+      this.modelLeftToe.rotation.x -= 0.12
+    }
+    if (this.modelRightToe) {
+      this.modelRightToe.rotation.copy(this.modelRightToeBaseRotation)
+      this.modelRightToe.rotation.x -= 0.12
+    }
+  }
+
+  private applySculling(time: number): void {
+    const phase = time < 3
+      ? time * Math.PI * 1.4
+      : 3 * Math.PI * 1.4 + (time - 3) * Math.PI * 6.4
+    const stroke = (side: number): THREE.Vector3 => new THREE.Vector3(
+      -0.82 + 0.06 * Math.sin(phase + side * Math.PI) * Math.cos(phase + side * Math.PI),
+      1.49,
+      side * 0.13 + 0.045 * Math.sin(phase + side * Math.PI),
+    )
+    this.poseArmUnderHips(this.modelLeftShoulder, this.modelLeftArm, this.modelLeftForeArm, this.modelLeftHand, stroke(-1))
+    this.poseArmUnderHips(this.modelRightShoulder, this.modelRightArm, this.modelRightForeArm, this.modelRightHand, stroke(1))
+  }
+
+  private poseArmUnderHips(shoulder: THREE.Object3D | undefined, arm: THREE.Object3D | undefined, foreArm: THREE.Object3D | undefined, hand: THREE.Object3D | undefined, target: THREE.Vector3): void {
+    if (!shoulder || !arm || !foreArm || !hand || !shoulder.parent || !arm.parent || !foreArm.parent) return
+    const elbow = target.clone().add(new THREE.Vector3(-0.22, 0.03, 0))
+    this.aimBoneAt(shoulder, arm, elbow)
+    this.aimBoneAt(arm, foreArm, target)
+    this.aimBoneAt(foreArm, hand, target)
+  }
+
+  private aimBoneAt(bone: THREE.Object3D, child: THREE.Object3D, target: THREE.Vector3): void {
+    bone.updateWorldMatrix(true, false)
+    child.updateWorldMatrix(true, false)
+    const bonePosition = new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld)
+    const childPosition = new THREE.Vector3().setFromMatrixPosition(child.matrixWorld)
+    const currentDirection = childPosition.sub(bonePosition).normalize()
+    const desiredDirection = target.clone().sub(bonePosition).normalize()
+    const worldDelta = new THREE.Quaternion().setFromUnitVectors(currentDirection, desiredDirection)
+    const worldRotation = bone.getWorldQuaternion(new THREE.Quaternion())
+    const desiredWorldRotation = worldDelta.multiply(worldRotation)
+    const parentWorldRotation = bone.parent?.getWorldQuaternion(new THREE.Quaternion())
+    if (parentWorldRotation) bone.quaternion.copy(parentWorldRotation.invert().multiply(desiredWorldRotation))
   }
 
   private async tryLoadModel(): Promise<void> {
@@ -364,7 +431,7 @@ export class DemoScene {
         // horizontale ; rotation autour de Z = roulis dorsal (face vers le ciel).
         model.rotation.set(Math.PI / 2, 0, Math.PI / 2)
         model.rotateY(Math.PI / 2)
-        model.position.set(0, 1.45, 0.2)
+        model.position.set(0, 1.45, 0)
         model.traverse(object => {
           const mesh = object as THREE.Mesh
           if (mesh.isMesh) {
@@ -383,6 +450,26 @@ export class DemoScene {
             this.modelRightFoot = object
             this.modelRightFootBaseRotation.copy(object.rotation)
           }
+          if (object.name === 'mixamorigLeftFoot') {
+            this.modelLeftFoot = object
+            this.modelLeftFootBaseRotation.copy(object.rotation)
+          }
+          if (object.name === 'mixamorigLeftToeBase') {
+            this.modelLeftToe = object
+            this.modelLeftToeBaseRotation.copy(object.rotation)
+          }
+          if (object.name === 'mixamorigRightToeBase') {
+            this.modelRightToe = object
+            this.modelRightToeBaseRotation.copy(object.rotation)
+          }
+          if (object.name === 'mixamorigLeftShoulder') this.modelLeftShoulder = object
+          if (object.name === 'mixamorigLeftArm') this.modelLeftArm = object
+          if (object.name === 'mixamorigLeftForeArm') this.modelLeftForeArm = object
+          if (object.name === 'mixamorigLeftHand') this.modelLeftHand = object
+          if (object.name === 'mixamorigRightShoulder') this.modelRightShoulder = object
+          if (object.name === 'mixamorigRightArm') this.modelRightArm = object
+          if (object.name === 'mixamorigRightForeArm') this.modelRightForeArm = object
+          if (object.name === 'mixamorigRightHand') this.modelRightHand = object
         })
         this.scene.remove(this.proceduralAvatar)
         this.scene.add(model)
