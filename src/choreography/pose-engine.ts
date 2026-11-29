@@ -43,8 +43,16 @@ const DEG = Math.PI / 180
  * dans Studio. La conversion de repère éventuelle appartient au calibrage du
  * rig, pas à la base de figures.
  */
-function sourceToThree(angles: [number, number, number]): THREE.Quaternion {
-  const [x, y, z] = angles
+function sourceToThree(name: string, angles: [number, number, number]): THREE.Quaternion {
+  let [x, y, z] = angles
+  // Les valeurs Roblox contiennent déjà le signe adapté aux articulations
+  // gauches/droites du R15. Le GLB Mixamo utilise des repères miroir : pour
+  // retrouver la même pose visuelle, on reflète les deux axes transversaux
+  // du côté gauche, sans toucher à l’axe de flexion X.
+  if (name.startsWith('Left')) {
+    y = -y
+    z = -z
+  }
   return new THREE.Quaternion().setFromEuler(new THREE.Euler(x * DEG, y * DEG, z * DEG, 'XYZ'))
 }
 
@@ -79,7 +87,7 @@ export class PoseEngine {
       const rest = this.rest.get(name)
       if (!rest) continue
       // Equivalent Three.js operation to Motor6D.Transform: rest * localDelta.
-      this.to[name] = rest.clone().multiply(sourceToThree(raw)).normalize()
+      this.to[name] = rest.clone().multiply(sourceToThree(name, raw)).normalize()
     }
     this.startedAt = now
     this.duration = Math.max(0.01, duration)

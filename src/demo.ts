@@ -55,9 +55,9 @@ export class DemoScene {
 
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100)
     // Vue juge : l’axe longitudinal de la nageuse est X. La caméra se place
-    // sur le côté du bassin (axe Z) afin de voir toute la nageuse, des pieds
-    // à la tête, et de lire l’angle de la jambe dans le plan de l’image.
-    this.camera.position.set(0, 3.35, 7.4)
+    // au bord du bassin, au niveau de l’eau, pour voir la nageuse de profil
+    // des pieds à la tête et lire la ligne transversale devant elle.
+    this.camera.position.set(0, 2.1, 7.4)
 
     this.controls = new OrbitControls(this.camera, renderer.canvas)
     this.controls.target.set(0, 1.45, 0)
@@ -366,6 +366,8 @@ export class DemoScene {
         // Le GLB est exporté avec son axe pieds-tête localement Z. Une rotation
         // autour de Y le couche sur l’axe longitudinal X ; la scène est ensuite
         // lue depuis Z, ce qui donne une vue latérale juge.
+        // Le GLB arrive sur le côté ; cette rotation le couche sur l’axe de
+        // nage sans le sortir du niveau de la surface de l’eau.
         model.rotation.set(0, Math.PI / 2, 0)
         // Le pivot d’export est sous le mannequin : ce décalage place le dos
         // au niveau de la surface de l’eau plutôt que trop haut dans la scène.
