@@ -2,3 +2,8 @@ node_modules/
 dist/
 shots/
 /.manus-webdev/preview-identity.json
+# Assets restored from assets.lock.json
+/assets/models/synchronat_nageuse_base_r15.glb
+/assets/models/synchronat_nageuse_r15_rigged.glb
+# Assets restored from assets.lock.json
+/assets/models/synchronat_nageuse_r15_animated.glb

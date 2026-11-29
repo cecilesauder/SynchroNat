@@ -1,158 +1,131 @@
 import './styles/main.css'
-import { Audio } from './engine/audio'
-import { I18n, resolveLocale } from './engine/i18n'
-import { Input } from './engine/input'
-import { GameLoop } from './engine/loop'
-import { SAVE_KEY, SaveStore, type SaveData } from './engine/save'
-import type { Game } from './game/game'
-import { TouchControls } from './ui/touch'
-import { Ui } from './ui/ui'
+import { Renderer, suggestQuality } from './engine/renderer'
+import { SaveStore } from './engine/save'
+import { DEMO_DURATION, DEMO_MARKERS, DemoScene } from './demo'
+
+const FIGURE = {
+  title: 'Prise de ballet leg',
+  subtitle: 'SynchroNat Découverte · Technique',
+  description: 'Commencer en position allongée sur le dos. Une jambe reste en permanence à la surface. L’autre jambe monte le long de l’intérieur de la jambe tendue jusqu’à la position ballet leg.',
+  start: 'Allongée sur le dos',
+  transition: 'Position voilier, puis extension de la jambe',
+  end: 'Ballet leg, jambe tendue à la verticale',
+  criteria: ['Cuisse verticale en position voilier', 'Jambe tendue verticale en ballet leg'],
+}
 
 async function boot(): Promise<void> {
   const canvas = document.querySelector<HTMLCanvasElement>('#game')!
-  const firstRun = safeGet(SAVE_KEY) === null
+  const ui = document.querySelector<HTMLElement>('#ui')!
   const save = new SaveStore()
+  document.documentElement.lang = 'fr'
+  document.title = 'SynchroNat 3D — Démonstration'
 
-  const i18n = new I18n(resolveLocale(save.data.locale, navigator.languages))
-  const input = new Input(canvas)
-  const audio = new Audio()
-  let game: Game | undefined
-  let lockLostAt = 0
+  ui.innerHTML = template()
+  const renderer = new Renderer(canvas, save.data.quality ?? suggestQuality())
+  const scene = new DemoScene(renderer)
+  let lastFrame = performance.now()
+  let seen = localStorage.getItem('synchronat-demo-seen') === 'true'
 
-  const applySettings = (d: SaveData) => {
-    input.sensitivity = d.sensitivity
-    input.invertY = d.invertY
-    audio.setVolumes(d.musicVolume, d.sfxVolume, d.muted)
-    if (game) game.reducedMotion = d.reducedMotion
+  const setText = (selector: string, value: string): void => {
+    const element = ui.querySelector<HTMLElement>(selector)
+    if (element) element.textContent = value
   }
 
-  const startRun = (tutorial: boolean) => {
-    if (!game) return
-    audio.unlock()
-    audio.startMusic()
-    game.start(tutorial)
-    ui.show('hud')
-    loop.resetAccumulator()
-    input.lockPointer()
-  }
-  const pause = () => {
-    if (game?.mode !== 'playing') return
-    game.pause()
-    ui.show('pause')
-    input.unlockPointer()
-  }
-  const resume = () => {
-    if (game?.mode !== 'paused') return
-    game.resume()
-    ui.show('hud')
-    loop.resetAccumulator()
-    input.lockPointer()
-  }
-
-  const ui = new Ui(i18n, save, audio, input, {
-    play: () => startRun(!save.data.tutorialDone),
-    restart: () => startRun(false),
-    resume,
-    quit: () => {
-      game?.toTitle()
-      ui.show('title')
-      input.unlockPointer()
-    },
-    settings: patch => {
-      const qualityChanged = patch.quality !== undefined && patch.quality !== save.data.quality
-      save.update(patch)
-      applySettings(save.data)
-      if (patch.locale) i18n.set(patch.locale)
-      if (qualityChanged) game?.setQuality(save.data.quality)
-    },
-  })
-  ui.show('boot')
-  applySettings(save.data)
-
-  // Boot: the UI above is already on screen; three.js, Rapier (WASM) and the game load as a
-  // separate chunk behind the progress bar. Preload models/textures here too (engine/assets.ts).
-  let loaded = 0
-  const track = <T>(p: Promise<T>): Promise<T> => p.then(v => (ui.setBootProgress(0.1 + (++loaded / 4) * 0.9), v))
-  ui.setBootProgress(0.1)
-  const [{ Game }, { Renderer, suggestQuality }, physics] = await Promise.all([
-    track(import('./game/game')),
-    track(import('./engine/renderer')),
-    track(import('./engine/physics')),
-    track(document.fonts.ready),
-  ])
-  await physics.initPhysics()
-  if (firstRun) {
-    save.update({ quality: suggestQuality() })
-    ui.refreshSettings()
+  const update = (now: number): void => {
+    const result = scene.update()
+    const progress = scene.progress
+    const elapsed = Math.min(DEMO_DURATION, (now - lastFrame) / 1000)
+    lastFrame = now
+    if (result.completed && !seen) {
+      seen = true
+      localStorage.setItem('synchronat-demo-seen', 'true')
+    }
+    const progressBar = ui.querySelector<HTMLElement>('.timeline-progress')
+    if (progressBar) progressBar.style.width = `${progress * 100}%`
+    const time = ui.querySelector<HTMLElement>('.time-value')
+    if (time) time.textContent = `${formatTime(progress * DEMO_DURATION)} / ${formatTime(DEMO_DURATION)}`
+    setText('.marker-current', result.marker.label)
+    ui.querySelectorAll<HTMLElement>('[data-marker]').forEach(marker => {
+      marker.classList.toggle('is-active', marker.dataset.marker === result.marker.id)
+    })
+    setText('.model-status', scene.isModelLoaded ? 'Mannequin 3D chargé' : 'Mode démonstration R15 actif')
+    setText('.progress-status', seen ? 'Démonstration consultée' : 'Première consultation')
+    const play = ui.querySelector<HTMLButtonElement>('[data-action="play"]')
+    if (play) play.textContent = scene.isPlaying ? 'Pause' : progress >= 1 ? 'Rejouer' : 'Lire'
+    if (elapsed > 0) scene.render()
+    requestAnimationFrame(update)
   }
 
-  const renderer = new Renderer(canvas, save.data.quality)
-  game = new Game(renderer, input, audio, {
-    popup: (text, at, kind) => ui.popup(text, at, kind),
-    hurt: () => ui.hurt(),
-    hint: hint => ui.hint(hint),
-    tutorialDone: () => save.update({ tutorialDone: true }),
-    end: run => {
-      input.unlockPointer()
-      window.setTimeout(() => ui.showResults(run), run.phase === 'won' ? 1400 : 900)
-    },
-  })
-  game.reducedMotion = save.data.reducedMotion
-  if (import.meta.env.DEV) {
-    const [{ registerGameTuning }, { tuning }] = await Promise.all([
-      import('../scripts/manus-tuning/adapter.js'), import('./game/tuning'),
-    ])
-    await registerGameTuning(tuning)
-  }
-  const g = game
-
-  const loop = new GameLoop({
-    beforeFrame: frameSeconds => input.update(frameSeconds),
-    step: dt => g.step(dt),
-    render: (alpha, frameSeconds) => {
-      if (input.consume('pause') && performance.now() - lockLostAt > 300) {
-        if (g.mode === 'playing') pause()
-        else if (g.mode === 'paused' && ui.screen === 'pause') resume()
-      }
-      ui.frame(frameSeconds)
-      loop.paused = g.mode === 'paused'
-      g.render(alpha, frameSeconds)
-      if (g.mode === 'playing' || g.mode === 'ended') ui.updateHud(g.run, g.compass())
-    },
-  })
-  loop.start()
-
-  document.addEventListener('pointerlockchange', () => {
-    // Browsers release pointer lock on Escape without delivering the key: treat that as pause.
-    if (!document.pointerLockElement && g.mode === 'playing' && input.method === 'keyboard') {
-      lockLostAt = performance.now()
-      pause()
+  ui.addEventListener('click', event => {
+    const target = (event.target as HTMLElement).closest<HTMLElement>('[data-action]')
+    if (!target) return
+    const action = target.dataset.action
+    if (action === 'play') {
+      if (scene.isPlaying) scene.pause()
+      else scene.play()
+    }
+    if (action === 'reset') scene.reset()
+    if (action === 'guides') {
+      const visible = scene.toggleGuides()
+      target.setAttribute('aria-pressed', String(visible))
+      target.textContent = visible ? 'Repères visibles' : 'Repères masqués'
+    }
+    if (action === 'speed') {
+      const speed = Number(target.dataset.speed ?? 1)
+      scene.setSpeed(speed)
+      ui.querySelectorAll<HTMLElement>('[data-action="speed"]').forEach(button => button.classList.toggle('is-selected', button === target))
+    }
+    if (action === 'mode') {
+      ui.querySelectorAll<HTMLElement>('[data-action="mode"]').forEach(button => button.classList.toggle('is-selected', button === target))
+      setText('.mode-note', target.dataset.mode === 'judge' ? 'Mode Juge · observation et fiche de critères' : 'Mode Nageur·euse · démonstration et préparation')
     }
   })
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) pause()
-  })
-  window.addEventListener('game:pause', pause)
-  canvas.addEventListener('click', () => {
-    if (g.mode === 'playing') input.lockPointer()
-  })
-  new TouchControls(document.getElementById('ui')!, input, () => g.mode === 'playing')
 
-  window.setTimeout(() => ui.show('title'), 250)
-  // Debug/test hook (read-only use): smoke tests inspect run state through it.
-  ;(window as unknown as { __game: unknown }).__game = { game: g, ui, input, save }
+  ui.querySelector('.timeline')?.addEventListener('click', event => {
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    const x = (event as MouseEvent).clientX - rect.left
+    const ratio = Math.max(0, Math.min(1, x / rect.width))
+    scene.seek(ratio * DEMO_DURATION)
+  })
+
+  requestAnimationFrame(update)
 }
 
-function safeGet(key: string): string | null {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
+function formatTime(seconds: number): string {
+  return `${Math.floor(seconds / 60).toString().padStart(2, '0')}:${Math.floor(seconds % 60).toString().padStart(2, '0')}`
 }
 
-boot().catch(err => {
-  console.error(err)
-  const el = document.getElementById('ui')
-  if (el) el.innerHTML = `<div class="fatal">Failed to start: ${String((err as Error)?.message ?? err).replace(/[<>&]/g, '')}</div>`
+function template(): string {
+  return `
+  <main class="app-shell">
+    <section class="stage" aria-label="Scène de démonstration 3D">
+      <div class="stage-topbar">
+        <div class="brand-lockup"><span class="brand-mark">SN</span><span>SynchroNat <b>3D</b></span></div>
+        <span class="stage-badge">Preuve de faisabilité</span>
+      </div>
+      <div class="stage-caption"><span class="eyebrow">Scène de référence</span><strong>Prise de ballet leg</strong><span class="model-status">Mode démonstration R15 actif</span></div>
+      <div class="stage-legend"><span><i class="dot dot-surface"></i>Surface de l’eau</span><span><i class="dot dot-axis"></i>Axes de lecture</span></div>
+      <div class="viewport-hint">Glisser pour tourner · Molette pour zoomer</div>
+    </section>
+    <aside class="panel" aria-label="Fiche SynchroNat">
+      <div class="panel-header"><div><span class="eyebrow">${FIGURE.subtitle}</span><h1>${FIGURE.title}</h1></div><span class="level-chip">DÉCOUVERTE</span></div>
+      <div class="mode-switch" role="tablist" aria-label="Mode de consultation"><button class="mode-button is-selected" data-action="mode" data-mode="swimmer" role="tab">Nageur·euse</button><button class="mode-button" data-action="mode" data-mode="judge" role="tab">Juge</button></div>
+      <p class="mode-note">Mode Nageur·euse · démonstration et préparation</p>
+      <p class="figure-description">${FIGURE.description}</p>
+      <div class="sequence"><div><span>01</span><strong>Départ</strong><small>${FIGURE.start}</small></div><div><span>02</span><strong>Transition</strong><small>${FIGURE.transition}</small></div><div><span>03</span><strong>Arrivée</strong><small>${FIGURE.end}</small></div></div>
+      <div class="criteria"><div class="section-label">Critères fondamentaux</div>${FIGURE.criteria.map(item => `<div class="criterion"><span>✓</span>${item}</div>`).join('')}</div>
+      <div class="safety-note"><span>i</span><p>La démonstration est pédagogique. Elle ne remplace pas l’encadrement ni l’évaluation officielle.</p></div>
+      <div class="panel-footer"><span class="progress-status">Première consultation</span><span>FFN · janvier 2026</span></div>
+    </aside>
+    <section class="controls" aria-label="Contrôles de démonstration">
+      <div class="timeline-wrap"><div class="timeline" aria-label="Avancement de la démonstration"><div class="timeline-progress"></div>${DEMO_MARKERS.map(marker => `<button class="timeline-marker" data-marker="${marker.id}" style="left:${(marker.at / DEMO_DURATION) * 100}%" aria-label="${marker.label}"></button>`).join('')}</div><div class="timeline-labels"><span>Début</span><span class="marker-current">Position de départ</span><span class="time-value">00:00 / 00:08</span></div></div>
+      <div class="control-row"><button class="primary-control" data-action="play">Lire</button><button class="secondary-control" data-action="reset">Revenir au début</button><div class="speed-group"><span>Vitesse</span><button class="speed-button" data-action="speed" data-speed="0.5">0,5×</button><button class="speed-button is-selected" data-action="speed" data-speed="1">1×</button><button class="speed-button" data-action="speed" data-speed="2">2×</button></div><button class="secondary-control guide-control" data-action="guides" aria-pressed="true">Repères visibles</button></div>
+    </section>
+  </main>`
+}
+
+boot().catch(error => {
+  console.error(error)
+  const ui = document.querySelector<HTMLElement>('#ui')
+  if (ui) ui.innerHTML = `<div class="fatal">Impossible de charger la démonstration : ${String(error).replace(/[<>&]/g, '')}</div>`
 })
