@@ -46,10 +46,13 @@ export class DemoScene {
     this.camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100)
     // Vue juge : le rig R15 est debout sur Y et BP1 le couche sur Z. La
     // caméra se place donc au bord du bassin, sur X, pour voir tout le corps.
-    this.camera.position.set(5.8, 2.35, 0.15)
+    // Recul supplémentaire pour que le corps entier reste visible sur tablette.
+    this.camera.position.set(8.8, 2.7, 0.15)
 
     this.controls = new OrbitControls(this.camera, renderer.canvas)
-    this.controls.target.set(0, 1.45, 0.55)
+    // Le point visé se place au milieu de la trajectoire : le départ reculé
+    // et la position d’arrêt restent ainsi tous deux dans la zone 3D.
+    this.controls.target.set(0, 1.45, 0)
     this.controls.enableDamping = true
     this.controls.enableRotate = false
     this.controls.enableZoom = false
@@ -257,15 +260,15 @@ export class DemoScene {
     }
 
     const lowerTorso = new THREE.Group(); lowerTorso.name = 'LowerTorso'; lowerTorso.position.y = 1.35; group.add(lowerTorso)
-    makeMesh('LowerTorsoSuit', new THREE.CapsuleGeometry(0.28, 0.38, 8, 12), suitMaterial, lowerTorso)
+    makeMesh('LowerTorsoSuit', new THREE.CapsuleGeometry(0.24, 0.34, 8, 12), suitMaterial, lowerTorso)
     // Pièce séparée : elle enveloppe le bassin et évite toute peau visible à l’arrière.
-    makeMesh('SwimsuitBottom', new THREE.CapsuleGeometry(0.31, 0.42, 8, 12), suitMaterial, lowerTorso, new THREE.Vector3(0, -0.08, -0.01))
+    makeMesh('SwimsuitBottom', new THREE.CapsuleGeometry(0.27, 0.38, 8, 12), suitMaterial, lowerTorso, new THREE.Vector3(0, -0.08, -0.01))
 
     const upperTorso = new THREE.Group(); upperTorso.name = 'UpperTorso'; upperTorso.position.y = 0.42; lowerTorso.add(upperTorso)
-    makeMesh('UpperTorsoSuit', new THREE.CapsuleGeometry(0.34, 0.58, 8, 12), suitMaterial, upperTorso)
+    makeMesh('UpperTorsoSuit', new THREE.CapsuleGeometry(0.29, 0.5, 8, 12), suitMaterial, upperTorso)
     const head = new THREE.Group(); head.name = 'Head'; head.position.y = 0.7; upperTorso.add(head)
-    makeMesh('HeadMesh', new THREE.SphereGeometry(0.23, 20, 14), bodyMaterial, head)
-    makeMesh('SwimCap', new THREE.SphereGeometry(0.24, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), capMaterial, head, new THREE.Vector3(0, 0.04, 0))
+    makeMesh('HeadMesh', new THREE.SphereGeometry(0.26, 20, 14), bodyMaterial, head)
+    makeMesh('SwimCap', new THREE.SphereGeometry(0.27, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.58), capMaterial, head, new THREE.Vector3(0, 0.04, 0))
 
     const arm = (side: number, label: string): void => {
       const upper = new THREE.Group(); upper.name = `${label}UpperArm`; upper.position.set(side * 0.38, 0.18, 0); upperTorso.add(upper)
@@ -273,7 +276,10 @@ export class DemoScene {
       const lower = new THREE.Group(); lower.name = `${label}LowerArm`; lower.position.y = -0.48; upper.add(lower)
       makeMesh(`${label}LowerArmMesh`, new THREE.CapsuleGeometry(0.075, 0.32, 6, 10), bodyMaterial, lower, new THREE.Vector3(0, -0.22, 0))
       const hand = new THREE.Group(); hand.name = `${label}Hand`; hand.position.y = -0.47; lower.add(hand)
-      makeMesh(`${label}HandMesh`, new THREE.SphereGeometry(0.09, 12, 8), bodyMaterial, hand)
+      // Une paume plate est plus lisible qu’une sphère pour la position sous
+      // les fesses, paumes vers le bas. Les doigts restent volontairement
+      // simplifiés, comme dans un R15 sans articulation des doigts.
+      makeMesh(`${label}HandMesh`, new THREE.BoxGeometry(0.16, 0.1, 0.22), bodyMaterial, hand)
     }
     arm(-1, 'Left'); arm(1, 'Right')
 
@@ -283,7 +289,14 @@ export class DemoScene {
       const lower = new THREE.Group(); lower.name = `${label}LowerLeg`; lower.position.y = -0.62; upper.add(lower)
       makeMesh(`${label}LowerLegMesh`, new THREE.CapsuleGeometry(0.085, 0.48, 6, 10), bodyMaterial, lower, new THREE.Vector3(0, -0.28, 0))
       const foot = new THREE.Group(); foot.name = `${label}Foot`; foot.position.y = -0.58; lower.add(foot)
-      makeMesh(`${label}FootMesh`, new THREE.BoxGeometry(0.14, 0.32, 0.15), bodyMaterial, foot, new THREE.Vector3(0, -0.15, 0))
+      // Le cône pointe dans le prolongement de la jambe au lieu de présenter
+      // un pied cubique qui donne une cassure visuelle en pointe.
+      // Le sommet du cône est côté cheville (+Y local) et la base côté
+      // orteils (-Y local). La compensation de 55° neutralise la correction
+      // de cheville de la base Roblox pour que la pointe reste dans l’axe de
+      // la jambe, y compris lorsque la jambe droite est verticale.
+      const footMesh = makeMesh(`${label}FootMesh`, new THREE.ConeGeometry(0.09, 0.38, 8), bodyMaterial, foot, new THREE.Vector3(0, -0.18, 0))
+      footMesh.rotation.x = Math.PI + (55 * Math.PI / 180)
     }
     leg(-1, 'Left'); leg(1, 'Right')
 
@@ -305,13 +318,14 @@ export class DemoScene {
     }
     this.poseEngine.update(performance.now())
 
-    // Approche du jury : le mannequin commence avant la ligne (bassin en
-    // z=1.35), avance uniquement durant BP1, puis s’arrête avec le bassin
-    // sur la ligne (z=0). BP14b et BP3 réutilisent exactement cette position.
+    // Approche du jury : le mannequin commence avant la ligne, avance
+    // uniquement durant BP1, puis s’arrête lorsque les fesses (et non le
+    // centre du bassin) sont sur la ligne. BP14b et BP3 réutilisent cette
+    // position sans avancer ni reculer.
     const model = this.scene.getObjectByName('R15_Model')
     if (model) {
       const startZ = 2
-      const lineZ = 0
+      const lineZ = 0.32
       const progress = THREE.MathUtils.clamp(time / 3, 0, 1)
       model.position.z = THREE.MathUtils.lerp(startZ, lineZ, THREE.MathUtils.smoothstep(progress, 0, 1))
     }
