@@ -49,7 +49,7 @@ export class DemoScene {
     this.camera.position.set(5.8, 2.35, 0.15)
 
     this.controls = new OrbitControls(this.camera, renderer.canvas)
-    this.controls.target.set(0, 1.45, 0)
+    this.controls.target.set(0, 1.45, 0.55)
     this.controls.enableDamping = true
     this.controls.enableRotate = false
     this.controls.enableZoom = false
@@ -202,17 +202,20 @@ export class DemoScene {
   }
 
   private addGuides(): void {
+    // La ligne du jury est perpendiculaire à l’axe tête-pieds (Z) : depuis
+    // le bord du bassin elle se lit donc verticalement à l’écran, au niveau
+    // du bassin de la nageuse.
     const surface = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0, 1.48, -2.8),
-        new THREE.Vector3(0, 1.48, 2.8),
+        new THREE.Vector3(0, 0.48, 0),
+        new THREE.Vector3(0, 3.25, 0),
       ]),
       new THREE.LineBasicMaterial({ color: '#c36942' }),
     )
     const vertical = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints([
-        new THREE.Vector3(0, 0.48, 0),
-        new THREE.Vector3(0, 3.25, 0),
+        new THREE.Vector3(0, 1.5, -2.8),
+        new THREE.Vector3(0, 1.5, 2.8),
       ]),
       new THREE.LineDashedMaterial({ color: '#466c75', dashSize: 0.1, gapSize: 0.07 }),
     )
@@ -302,10 +305,16 @@ export class DemoScene {
     }
     this.poseEngine.update(performance.now())
 
-    // Le déplacement longitudinal reproduit l’approche du jury : les pieds,
-    // puis les genoux passent la ligne rouge avant que les fesses s’y arrêtent.
+    // Approche du jury : le mannequin commence avant la ligne (bassin en
+    // z=1.35), avance uniquement durant BP1, puis s’arrête avec le bassin
+    // sur la ligne (z=0). BP14b et BP3 réutilisent exactement cette position.
     const model = this.scene.getObjectByName('R15_Model')
-    if (model) model.position.x = 0.2
+    if (model) {
+      const startZ = 2
+      const lineZ = 0
+      const progress = THREE.MathUtils.clamp(time / 3, 0, 1)
+      model.position.z = THREE.MathUtils.lerp(startZ, lineZ, THREE.MathUtils.smoothstep(progress, 0, 1))
+    }
 
     // Les membres sont désormais pilotés exclusivement par la pose Roblox.
     // Aucune correction d’axe ou animation procédurale ne doit l’écraser :
