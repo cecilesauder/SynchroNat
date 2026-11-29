@@ -19,11 +19,11 @@ export const DEMO_MARKERS: DemoMarker[] = [
 
 const MODEL_CANDIDATES = [
   '/manus-storage/game/sha256/39d5f95d4620626edf5d74df1e4c05b96b2d279ad58e43a1b547f2ed0a36cfdd.glb',
-  '/assets/models/synchronat_nageuse_r15_animated.glb',
+  'assets/models/synchronat_nageuse_r15_animated.glb',
   '/manus-storage/game/sha256/bc20fe97862b0c1d5f976a0016372f7653082b96dd3b75235277f8173ccf3f2b.glb',
-  '/assets/models/synchronat_nageuse_r15_rigged.glb',
+  'assets/models/synchronat_nageuse_r15_rigged.glb',
   '/manus-storage/game/sha256/097f3b503b6d2a94924721455391f47606dc01eb35805bda5362c0e1e3508a8c.glb',
-  '/assets/models/synchronat_nageuse_base_r15.glb',
+  'assets/models/synchronat_nageuse_base_r15.glb',
 ]
 
 export class DemoScene {

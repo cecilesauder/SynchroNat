@@ -52,7 +52,10 @@ try {
 
   await page.screenshot({ path: `${out}/01-synchro-demo.png` })
   await page.click('[data-action="play"]')
-  await page.waitForTimeout(700)
+  await page.waitForFunction(() => {
+    const element = document.querySelector('.timeline-progress')
+    return element ? parseFloat(getComputedStyle(element).width) > 0 : false
+  }, undefined, { timeout: 5_000 })
   const progressWidth = await page.locator('.timeline-progress').evaluate(element => parseFloat(getComputedStyle(element).width))
   if (!(progressWidth > 0)) throw new Error(`timeline did not advance: width=${progressWidth}`)
 
