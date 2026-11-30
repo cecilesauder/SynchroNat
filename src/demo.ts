@@ -313,7 +313,9 @@ export class DemoScene {
         : phase === 'bent-knee-back-layout-right'
           ? POSE_STORE.BP14b_BentKneeBackLayout.right
           : POSE_STORE.BP3_BalletLeg.right
-      if (pose) this.poseEngine.transitionTo(pose, performance.now(), phase === 'back-layout' ? 0.2 : 1.5)
+      // Les deux passages techniques doivent rester lisibles : deux secondes
+      // de transition de BP1 vers BP14b, puis deux secondes vers BP3.
+      if (pose) this.poseEngine.transitionTo(pose, performance.now(), phase === 'back-layout' ? 0.2 : 2)
       this.posePhase = phase
     }
     this.poseEngine.update(performance.now())
