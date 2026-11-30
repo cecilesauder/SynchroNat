@@ -47,7 +47,8 @@ try {
   await page.waitForSelector('.app-shell', { timeout: 30_000 })
   await page.waitForSelector('.stage-caption strong')
   const heading = await page.locator('.stage-caption strong').textContent()
-  if (heading !== 'Prise de ballet leg') throw new Error(`unexpected figure heading: ${heading}`)
+  if (heading !== 'Parcours à sec') throw new Error(`unexpected figure heading: ${heading}`)
+  if (await page.locator('.task-row').count() !== 22) throw new Error('dryland task list is incomplete')
   if (await page.locator('html').getAttribute('lang') !== 'fr') throw new Error('document language is not French')
 
   await page.screenshot({ path: `${out}/01-synchro-demo.png` })
@@ -71,7 +72,7 @@ try {
   await page.click('[data-action="guides"]')
   if (await page.locator('[data-action="guides"]').getAttribute('aria-pressed') !== 'false') throw new Error('guides did not toggle')
   await page.click('[data-action="reset"]')
-  if ((await page.locator('.time-value').textContent()) !== '00:00 / 00:08') throw new Error('reset did not return to start')
+  if ((await page.locator('.time-value').textContent()) !== '00:00 / 00:44') throw new Error('reset did not return to start')
   await page.screenshot({ path: `${out}/02-synchro-controls.png` })
 
   if (errors.length) throw new Error(`console errors:\n  ${errors.join('\n  ')}`)

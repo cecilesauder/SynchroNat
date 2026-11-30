@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import type { Renderer } from './engine/renderer'
 import { PoseEngine } from './choreography/pose-engine'
 import { POSE_STORE } from './choreography/pose-store'
+import { DRYLAND_TASKS } from './choreography/synchro-discovery'
 
 export type DemoMarker = {
   id: string
@@ -11,12 +12,21 @@ export type DemoMarker = {
 }
 
 export const DEMO_DURATION = 8
+export const DRYLAND_DEMO_DURATION = DRYLAND_TASKS.length * 2
 export const DEMO_MARKERS: DemoMarker[] = [
   { id: 'start', label: 'Position de départ', at: 0 },
     { id: 'bent-knee', label: 'Jambe pliée droite', at: 3 },
   { id: 'ballet', label: 'Ballet leg', at: 5 },
   { id: 'hold', label: 'Maintien', at: 6.2 },
 ]
+
+export const DRYLAND_MARKERS: DemoMarker[] = DRYLAND_TASKS.map(task => ({
+  id: `dryland-${task.number}`,
+  label: `${task.number}. ${task.name}`,
+  at: (task.number - 1) * 2,
+}))
+
+export type DemoEvent = 'dryland' | 'propulsion' | 'figures'
 
 export class DemoScene {
   readonly scene = new THREE.Scene()
@@ -36,6 +46,7 @@ export class DemoScene {
   private speed = 1
   private guides = true
   private completed = false
+  private activeEvent: DemoEvent = 'dryland'
   private lastUpdate = performance.now()
 
   constructor(renderer: Renderer) {
@@ -54,8 +65,8 @@ export class DemoScene {
     // et la position d’arrêt restent ainsi tous deux dans la zone 3D.
     this.controls.target.set(0, 1.45, 0)
     this.controls.enableDamping = true
-    this.controls.enableRotate = false
-    this.controls.enableZoom = false
+    this.controls.enableRotate = true
+    this.controls.enableZoom = true
     this.controls.enablePan = false
     this.controls.dampingFactor = 0.08
     this.controls.minDistance = 3.4
@@ -114,7 +125,7 @@ export class DemoScene {
     this.scene.add(this.avatar)
     this.poseEngine = new PoseEngine(this.avatar)
     this.modelLoaded = true
-    this.applyModelPose(0)
+    this.setEvent('dryland')
   }
 
   get isPlaying(): boolean {
@@ -122,12 +133,16 @@ export class DemoScene {
   }
 
   get progress(): number {
-    return Math.min(1, this.elapsed / DEMO_DURATION)
+    return Math.min(1, this.elapsed / this.duration)
   }
 
+  get event(): DemoEvent { return this.activeEvent }
+  get duration(): number { return this.activeEvent === 'dryland' ? DRYLAND_DEMO_DURATION : DEMO_DURATION }
+  get markers(): DemoMarker[] { return this.activeEvent === 'dryland' ? DRYLAND_MARKERS : DEMO_MARKERS }
+
   get currentMarker(): DemoMarker {
-    const active = [...DEMO_MARKERS].reverse().find(marker => this.elapsed >= marker.at)
-    return active ?? DEMO_MARKERS[0]
+    const active = [...this.markers].reverse().find(marker => this.elapsed >= marker.at)
+    return active ?? this.markers[0]
   }
 
   get isModelLoaded(): boolean {
@@ -153,9 +168,9 @@ export class DemoScene {
   }
 
   seek(seconds: number): void {
-    this.elapsed = THREE.MathUtils.clamp(seconds, 0, DEMO_DURATION)
+    this.elapsed = THREE.MathUtils.clamp(seconds, 0, this.duration)
     this.playing = false
-    this.completed = this.elapsed >= DEMO_DURATION
+    this.completed = this.elapsed >= this.duration
     this.lastUpdate = performance.now()
     this.mixerForModel?.setTime(this.elapsed)
     this.applyModelPose(this.elapsed)
@@ -173,15 +188,40 @@ export class DemoScene {
     return this.guides
   }
 
+  setEvent(event: DemoEvent): void {
+    this.activeEvent = event
+    this.elapsed = 0
+    this.playing = false
+    this.completed = false
+    this.posePhase = ''
+    const dryland = event === 'dryland'
+    this.water.visible = !dryland
+    this.guideGroup.visible = this.guides && !dryland
+    this.avatar.position.set(0, 0.1, dryland ? 0 : 0.2)
+    this.avatar.rotation.set(0, 0, 0)
+    this.avatar.traverse(object => {
+      const mesh = object as THREE.Mesh
+      if (!mesh.isMesh || !mesh.material) return
+      if (mesh.name === 'SwimCap') mesh.visible = !dryland
+      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
+      for (const material of materials) {
+        const standard = material as THREE.MeshStandardMaterial
+        if (mesh.name.includes('TorsoSuit') || mesh.name === 'SwimsuitBottom') standard.color.set(dryland ? '#f7f7f2' : '#172a31')
+        if (mesh.name.includes('UpperLegMesh') || mesh.name.includes('LowerLegMesh') || mesh.name.includes('FootMesh')) standard.color.set(dryland ? '#111820' : '#d5a18e')
+      }
+    })
+    this.applyModelPose(0)
+  }
+
   update(): { completed: boolean; marker: DemoMarker } {
     const now = performance.now()
     const dt = Math.min(0.05, Math.max(0, (now - this.lastUpdate) / 1000))
     this.lastUpdate = now
     if (this.playing) {
-      this.elapsed = Math.min(DEMO_DURATION, this.elapsed + dt * this.speed)
+      this.elapsed = Math.min(this.duration, this.elapsed + dt * this.speed)
       if (this.mixerForModel) this.mixerForModel.update(dt * this.speed)
       this.applyModelPose(this.elapsed)
-      if (this.elapsed >= DEMO_DURATION) {
+      if (this.elapsed >= this.duration) {
         this.playing = false
         this.completed = true
       }
@@ -306,6 +346,10 @@ export class DemoScene {
 
   private applyModelPose(time: number): void {
     if (!this.poseEngine) return
+    if (this.activeEvent === 'dryland') {
+      this.applyDrylandPose(time)
+      return
+    }
     const phase = time < 3 ? 'back-layout' : time < 5 ? 'bent-knee-back-layout-right' : 'ballet-leg-right'
     if (phase !== this.posePhase) {
       const pose = phase === 'back-layout'
@@ -334,7 +378,43 @@ export class DemoScene {
 
     // Les membres sont désormais pilotés exclusivement par la pose Roblox.
     // Aucune correction d’axe ou animation procédurale ne doit l’écraser :
-    // la godille sera réintroduite plus tard comme une vraie séquence de poses.
+    // La godille sera réintroduite plus tard comme une vraie séquence de poses.
+  }
+
+  /** Démonstration sèche légère : les 22 repères sont déjà navigables avant
+   * le remplacement progressif de chaque geste par une animation validée. */
+  private applyDrylandPose(time: number): void {
+    const names = ['LowerTorso', 'UpperTorso', 'Head', 'LeftUpperArm', 'LeftLowerArm', 'LeftHand', 'RightUpperArm', 'RightLowerArm', 'RightHand', 'LeftUpperLeg', 'LeftLowerLeg', 'LeftFoot', 'RightUpperLeg', 'RightLowerLeg', 'RightFoot']
+    for (const name of names) this.avatar.getObjectByName(name)?.quaternion.identity()
+    const task = Math.min(DRYLAND_TASKS.length - 1, Math.floor(time / 2))
+    const rotate = (name: string, x = 0, y = 0, z = 0): void => {
+      const object = this.avatar.getObjectByName(name)
+      if (object) object.rotation.set(x, y, z)
+    }
+    if (task === 0 || task === 1) {
+      rotate('LeftUpperArm', 0, 0, -0.9); rotate('RightUpperArm', 0, 0, 0.9)
+      rotate('UpperTorso', 0, 0, task === 0 ? 0 : Math.PI)
+    } else if (task === 2 || task === 4 || task === 5) {
+      rotate('UpperTorso', 0.55); rotate('LeftUpperArm', 0, 0, -0.5); rotate('RightUpperArm', 0, 0, 0.5)
+      rotate('LeftUpperLeg', 0.15); rotate('RightUpperLeg', 0.15)
+    } else if (task === 6 || task === 7 || task === 8 || task === 9) {
+      rotate('LeftUpperArm', 0, 0, -0.75); rotate('RightUpperArm', 0, 0, 0.75)
+      rotate('RightUpperLeg', 0, 0, task === 7 ? -0.55 : 0); rotate('LeftUpperLeg', 0, 0, task === 7 ? 0.1 : 0)
+    } else if (task === 10 || task === 11 || task === 12 || task === 13) {
+      const floorPosition = task === 12 || task === 13
+      rotate('UpperTorso', 0, 0, floorPosition ? Math.PI / 2 : 0)
+      rotate('RightUpperLeg', floorPosition ? -Math.PI / 2 : 0.4); rotate('LeftUpperLeg', floorPosition ? 0 : 0.4)
+    } else if (task >= 14 && task <= 17) {
+      const balance = task === 16
+      rotate('UpperTorso', 0, 0, balance ? Math.PI / 2 : 0); rotate('LeftUpperArm', 0, 0, -0.7); rotate('RightUpperArm', 0, 0, 0.7)
+      rotate('LeftUpperLeg', 0, 0, balance ? 0.8 : 0); rotate('RightUpperLeg', 0, 0, balance ? -0.8 : 0)
+    } else if (task >= 18 && task <= 20) {
+      rotate('UpperTorso', 0, 0, task === 18 ? -0.7 : task === 19 ? 0.7 : 0)
+      rotate('LeftUpperLeg', 0, 0, task === 18 ? -0.8 : 0.8); rotate('RightUpperLeg', 0, 0, task === 18 ? 0.8 : -0.8)
+      rotate('LeftUpperArm', 0, 0, -0.8); rotate('RightUpperArm', 0, 0, 0.8)
+    } else {
+      rotate('LeftUpperArm', 0, 0, -0.6); rotate('RightUpperArm', 0, 0, 0.6)
+    }
   }
 
 }

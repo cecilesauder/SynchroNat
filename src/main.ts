@@ -1,24 +1,15 @@
 import './styles/main.css'
 import { Renderer, suggestQuality } from './engine/renderer'
 import { SaveStore } from './engine/save'
-import { DEMO_DURATION, DEMO_MARKERS, DemoScene } from './demo'
-
-const FIGURE = {
-  title: 'Prise de ballet leg',
-  subtitle: 'SynchroNat Découverte · Technique',
-  description: 'Commencer allongée sur le dos, fesses sur la ligne rouge, tête orientée vers le plafond et pointes de pieds tendues. Les mains sont placées sous les fesses, paumes vers le bas, pour une godille lente puis accélérée.',
-  start: 'Dos à la surface, fesses sur la ligne rouge, mains sous les fesses',
-  transition: 'Godille accélérée, genou droit plié puis déplié vers le voilier',
-  end: 'Ballet leg, jambe tendue à la verticale',
-  criteria: ['Tête face au plafond et pointes de pieds tendues', 'Mains sous les fesses, paumes vers le bas, godille en petits huit', 'Jambe droite tendue verticale en ballet leg'],
-}
+import { DemoEvent, DemoScene } from './demo'
+import { COMPULSORY_FIGURES, DISCOVERY_EVENTS, DRYLAND_TASKS, PROPULSION_COURSES } from './choreography/synchro-discovery'
 
 async function boot(): Promise<void> {
   const canvas = document.querySelector<HTMLCanvasElement>('#game')!
   const ui = document.querySelector<HTMLElement>('#ui')!
   const save = new SaveStore()
   document.documentElement.lang = 'fr'
-  document.title = 'SynchroNat 3D — Démonstration'
+  document.title = 'SynchroNat 3D — Épreuves Découverte'
 
   ui.innerHTML = template()
   const renderer = new Renderer(canvas, save.data.quality ?? suggestQuality())
@@ -31,10 +22,42 @@ async function boot(): Promise<void> {
     if (element) element.textContent = value
   }
 
+  const rebuildTimeline = (): void => {
+    const timeline = ui.querySelector<HTMLElement>('.timeline')
+    if (!timeline) return
+    timeline.innerHTML = `<div class="timeline-progress"></div>${scene.markers.map(marker => `<button class="timeline-marker" data-marker="${marker.id}" style="left:${(marker.at / scene.duration) * 100}%" aria-label="${marker.label}"></button>`).join('')}`
+  }
+
+  const renderEvent = (event: DemoEvent): void => {
+    scene.setEvent(event)
+    const data = DISCOVERY_EVENTS[event === 'dryland' ? 'parcours-a-sec' : event === 'propulsion' ? 'propulsion-technique' : 'figures-imposees']
+    setText('.event-title', data.title)
+    setText('.event-subtitle', `SynchroNat Découverte · ${data.subtitle}`)
+    setText('.event-description', data.description)
+    setText('.outfit-note', `Tenue : ${data.outfit}`)
+    setText('.stage-event-title', data.title)
+    setText('.stage-event-status', event === 'dryland' ? 'Démonstration au sol · caméra libre' : 'Épreuve aquatique · caméra libre')
+    ui.querySelectorAll<HTMLElement>('[data-event]').forEach(button => button.classList.toggle('is-selected', button.dataset.event === event))
+
+    const list = ui.querySelector<HTMLElement>('.event-list')
+    if (list) {
+      if (event === 'dryland') {
+        list.innerHTML = DRYLAND_TASKS.map(task => `<button class="task-row ${task.fundamental ? 'is-fundamental' : ''}" data-task-at="${(task.number - 1) * 2}"><span class="task-number">${String(task.number).padStart(2, '0')}</span><span class="task-name">${task.name}</span>${task.fundamental ? '<b class="fundamental-badge">Fondamentale</b>' : ''}${task.safety ? '<b class="safety-badge">Δ</b>' : ''}</button>`).join('')
+      } else if (event === 'propulsion') {
+        list.innerHTML = PROPULSION_COURSES.map(course => `<div class="course-card"><strong>Parcours n°${course.number}</strong><small>${course.distance} · tirage au sort</small>${course.segments.map(segment => `<span>${segment}</span>`).join('')}<em>Fondamentaux : ${course.fundamentals.join(' · ')}</em></div>`).join('')
+      } else {
+        list.innerHTML = COMPULSORY_FIGURES.map((figure, index) => `<button class="task-row" data-task-at="${index * 2}"><span class="task-number">${String(index + 1).padStart(2, '0')}</span><span class="task-name">${figure.name}</span><small>${figure.start} → ${figure.end}</small></button>`).join('')
+      }
+    }
+    rebuildTimeline()
+  }
+
+  renderEvent('dryland')
+
   const update = (now: number): void => {
     const result = scene.update()
     const progress = scene.progress
-    const elapsed = Math.min(DEMO_DURATION, (now - lastFrame) / 1000)
+    const elapsed = Math.min(scene.duration, (now - lastFrame) / 1000)
     lastFrame = now
     if (result.completed && !seen) {
       seen = true
@@ -43,22 +66,27 @@ async function boot(): Promise<void> {
     const progressBar = ui.querySelector<HTMLElement>('.timeline-progress')
     if (progressBar) progressBar.style.width = `${progress * 100}%`
     const time = ui.querySelector<HTMLElement>('.time-value')
-    if (time) time.textContent = `${formatTime(progress * DEMO_DURATION)} / ${formatTime(DEMO_DURATION)}`
+    if (time) time.textContent = `${formatTime(progress * scene.duration)} / ${formatTime(scene.duration)}`
     setText('.marker-current', result.marker.label)
-    ui.querySelectorAll<HTMLElement>('[data-marker]').forEach(marker => {
-      marker.classList.toggle('is-active', marker.dataset.marker === result.marker.id)
-    })
-    setText('.model-status', scene.isModelLoaded ? 'Mannequin 3D chargé' : 'Mode démonstration R15 actif')
+    ui.querySelectorAll<HTMLElement>('[data-marker]').forEach(marker => marker.classList.toggle('is-active', marker.dataset.marker === result.marker.id))
     setText('.progress-status', seen ? 'Démonstration consultée' : 'Première consultation')
     const play = ui.querySelector<HTMLButtonElement>('[data-action="play"]')
-    if (play) play.textContent = scene.isPlaying ? 'Pause' : progress >= 1 ? 'Rejouer' : 'Lire'
+    if (play) play.textContent = scene.isPlaying ? 'Pause' : scene.progress >= 1 ? 'Rejouer' : 'Lire'
     if (elapsed > 0) scene.render()
     requestAnimationFrame(update)
   }
 
   ui.addEventListener('click', event => {
-    const target = (event.target as HTMLElement).closest<HTMLElement>('[data-action]')
+    const target = (event.target as HTMLElement).closest<HTMLElement>('[data-action], [data-event], [data-task-at]')
     if (!target) return
+    if (target.dataset.event) {
+      renderEvent(target.dataset.event as DemoEvent)
+      return
+    }
+    if (target.dataset.taskAt) {
+      scene.seek(Number(target.dataset.taskAt))
+      return
+    }
     const action = target.dataset.action
     if (action === 'play') {
       if (scene.isPlaying) scene.pause()
@@ -84,8 +112,7 @@ async function boot(): Promise<void> {
   ui.querySelector('.timeline')?.addEventListener('click', event => {
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect()
     const x = (event as MouseEvent).clientX - rect.left
-    const ratio = Math.max(0, Math.min(1, x / rect.width))
-    scene.seek(ratio * DEMO_DURATION)
+    scene.seek(Math.max(0, Math.min(1, x / rect.width)) * scene.duration)
   })
 
   requestAnimationFrame(update)
@@ -99,26 +126,24 @@ function template(): string {
   return `
   <main class="app-shell">
     <section class="stage" aria-label="Scène de démonstration 3D">
-      <div class="stage-topbar">
-        <div class="brand-lockup"><span class="brand-mark">SN</span><span>SynchroNat <b>3D</b></span></div>
-        <span class="stage-badge">Preuve de faisabilité</span>
-      </div>
-      <div class="stage-caption"><span class="eyebrow">Scène de référence</span><strong>Prise de ballet leg</strong><span class="model-status">Mode démonstration R15 actif</span></div>
-      <div class="stage-legend"><span><i class="dot dot-surface"></i>Surface de l’eau</span><span><i class="dot dot-axis"></i>Axes de lecture</span></div>
+      <div class="stage-topbar"><div class="brand-lockup"><span class="brand-mark">SN</span><span>SynchroNat <b>3D</b></span></div><span class="stage-badge">Prototype Découverte</span></div>
+      <div class="stage-caption"><span class="eyebrow">Épreuve en cours</span><strong class="stage-event-title">Parcours à sec</strong><span class="stage-event-status">Démonstration au sol · caméra libre</span></div>
+      <div class="stage-legend"><span><i class="dot dot-surface"></i>Surface / sol</span><span><i class="dot dot-axis"></i>Repères de lecture</span></div>
       <div class="viewport-hint">Glisser pour tourner · Molette pour zoomer</div>
     </section>
-    <aside class="panel" aria-label="Fiche SynchroNat">
-      <div class="panel-header"><div><span class="eyebrow">${FIGURE.subtitle}</span><h1>${FIGURE.title}</h1></div><span class="level-chip">DÉCOUVERTE</span></div>
+    <aside class="panel" aria-label="Épreuves SynchroNat Découverte">
+      <div class="panel-header"><div><span class="eyebrow">SynchroNat Découverte</span><h1 class="event-title">Parcours à sec</h1><p class="event-subtitle">SynchroNat Découverte · 22 tâches · 5 fondamentales</p></div><span class="level-chip">DÉCOUVERTE</span></div>
+      <div class="event-tabs" role="tablist" aria-label="Épreuves"><button data-event="dryland" class="event-tab is-selected">Parcours à sec</button><button data-event="propulsion" class="event-tab">Propulsion</button><button data-event="figures" class="event-tab">Figures</button></div>
       <div class="mode-switch" role="tablist" aria-label="Mode de consultation"><button class="mode-button is-selected" data-action="mode" data-mode="swimmer" role="tab">Nageur·euse</button><button class="mode-button" data-action="mode" data-mode="judge" role="tab">Juge</button></div>
       <p class="mode-note">Mode Nageur·euse · démonstration et préparation</p>
-      <p class="figure-description">${FIGURE.description}</p>
-      <div class="sequence"><div><span>01</span><strong>Départ</strong><small>${FIGURE.start}</small></div><div><span>02</span><strong>Transition</strong><small>${FIGURE.transition}</small></div><div><span>03</span><strong>Arrivée</strong><small>${FIGURE.end}</small></div></div>
-      <div class="criteria"><div class="section-label">Critères fondamentaux</div>${FIGURE.criteria.map(item => `<div class="criterion"><span>✓</span>${item}</div>`).join('')}</div>
-      <div class="safety-note"><span>i</span><p>La démonstration est pédagogique. Elle ne remplace pas l’encadrement ni l’évaluation officielle.</p></div>
+      <p class="event-description">Parcours au rythme rapide, avec transitions, éléments gymniques et positions de natation artistique.</p>
+      <p class="outfit-note">Tenue : Legging noir et tee-shirt blanc, cheveux attachés</p>
+      <div class="event-list" aria-label="Liste des tâches"></div>
+      <div class="safety-note"><span>i</span><p>La démonstration est pédagogique. Les tâches avec Δ nécessitent l’œil d’un encadrant.</p></div>
       <div class="panel-footer"><span class="progress-status">Première consultation</span><span>FFN · janvier 2026</span></div>
     </aside>
     <section class="controls" aria-label="Contrôles de démonstration">
-      <div class="timeline-wrap"><div class="timeline" aria-label="Avancement de la démonstration"><div class="timeline-progress"></div>${DEMO_MARKERS.map(marker => `<button class="timeline-marker" data-marker="${marker.id}" style="left:${(marker.at / DEMO_DURATION) * 100}%" aria-label="${marker.label}"></button>`).join('')}</div><div class="timeline-labels"><span>Début</span><span class="marker-current">Position de départ</span><span class="time-value">00:00 / 00:08</span></div></div>
+      <div class="timeline-wrap"><div class="timeline" aria-label="Avancement de la démonstration"><div class="timeline-progress"></div></div><div class="timeline-labels"><span>Début</span><span class="marker-current">1. Trépied</span><span class="time-value">00:00 / 00:44</span></div></div>
       <div class="control-row"><button class="primary-control" data-action="play">Lire</button><button class="secondary-control" data-action="reset">Revenir au début</button><div class="speed-group"><span>Vitesse</span><button class="speed-button" data-action="speed" data-speed="0.5">0,5×</button><button class="speed-button is-selected" data-action="speed" data-speed="1">1×</button><button class="speed-button" data-action="speed" data-speed="2">2×</button></div><button class="secondary-control guide-control" data-action="guides" aria-pressed="true">Repères visibles</button></div>
     </section>
   </main>`
